@@ -17,6 +17,12 @@ Plain-English direction transcribed from the creator. When tuning physics or con
 - Keep aim curves predictable and offer sensitivity/gyro hooks later rather than hardcoding stiff acceleration.
 - Shooting feedback (recoil, target hit reaction, tracer via `Trail3D` or simple emissive fallback) must read instantly with zero frame hitch.
 
+## Control layout & transitions (locked)
+- **Sprint (left thumb):** Fused with the movement joystick—sprint lock sits directly above the stick so pushing straight forward/up enters sprint cleanly with zero extra button reach.
+- **Jump & Climb (separate right-thumb button):** Dedicated **Jump** button. Pressing Jump near a waist- or chest-high ledge automatically triggers a smooth **climb/mantle** (no separate mantle button).
+- **Crouch & Knee-Slide (separate right-thumb button):** Dedicated **Crouch** button. Tapping Crouch while sprinting triggers the **tactical knee-slide**; tapping while walking/standing toggles crouch.
+- **Post-slide transition:** Smoothly returns to standing/sprint if forward movement is still held, or drops into crouch if stopped (cancelable early with Jump or another Crouch tap).
+
 ## Open details (to fill in before building each mechanic)
 - Crouch / prone / lean timing and button layout.
 - Weapon weight feel (snappy carbine vs. heavier rifle) and ADS transition speed.
