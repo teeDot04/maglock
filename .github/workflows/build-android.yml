@@ -10,7 +10,8 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  # Needed on pushes to main to publish/overwrite the rolling dev-latest release.
+  contents: write
 
 env:
   GODOT_RELEASE: "4.8-stable"
@@ -19,6 +20,7 @@ env:
   ANDROID_BUILD_TOOLS_VERSION: "36.1.0"
   ANDROID_PLATFORM_VERSION: "36"
   APK_PATH: "build/android/maglock-debug.apk"
+  RELEASE_TAG: "dev-latest"
 
 jobs:
   build-android-debug:
@@ -108,8 +110,12 @@ jobs:
           test -f "${HOME}/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/android_debug.apk"
           test -f "${HOME}/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/android_release.apk"
 
-      - name: Configure Godot PATH, Editor Settings, and CI debug keystore
+      - name: Configure Godot PATH, Editor Settings, and signing keystore
         shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEYSTORE_KEY_ALIAS: ${{ secrets.ANDROID_KEYSTORE_KEY_ALIAS }}
         run: |
           set -euo pipefail
           echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
@@ -123,6 +129,40 @@ jobs:
           export/android/java_sdk_path = "${JAVA_HOME}"
           export/android/android_sdk_path = "${ANDROID_HOME}"
           EOF
+
+          # On pushes to main, use a persistent keystore from GitHub Secrets so
+          # Obtainium updates share a stable certificate and install in-place.
+          # If all three secrets are unset, fall back to an ephemeral debug keystore.
+          # If only some secrets are set, fail so misconfiguration is not hidden.
+          # Non-main builds (PRs / manual dispatches) always use an ephemeral debug key.
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+            HAS_B64=0; HAS_PASS=0; HAS_ALIAS=0
+            [ -n "${ANDROID_KEYSTORE_BASE64}" ] && HAS_B64=1
+            [ -n "${ANDROID_KEYSTORE_PASSWORD}" ] && HAS_PASS=1
+            [ -n "${ANDROID_KEYSTORE_KEY_ALIAS}" ] && HAS_ALIAS=1
+            SET_COUNT=$((HAS_B64 + HAS_PASS + HAS_ALIAS))
+
+            if [ "${SET_COUNT}" -eq 3 ]; then
+              KEYSTORE_PATH="${RUNNER_TEMP}/ci-persistent.keystore"
+              printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 --decode > "${KEYSTORE_PATH}"
+              test -s "${KEYSTORE_PATH}"
+              # Godot template signing expects keystore password == key password.
+              echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=${KEYSTORE_PATH}" >> "${GITHUB_ENV}"
+              echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=${ANDROID_KEYSTORE_KEY_ALIAS}" >> "${GITHUB_ENV}"
+              echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=${ANDROID_KEYSTORE_PASSWORD}" >> "${GITHUB_ENV}"
+              echo "SIGNING_MODE=persistent-keystore" >> "${GITHUB_ENV}"
+              echo "Using persistent Android keystore from GitHub Secrets."
+              exit 0
+            elif [ "${SET_COUNT}" -gt 0 ]; then
+              echo "::error::Incomplete persistent keystore secrets. Set all of ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, and ANDROID_KEYSTORE_KEY_ALIAS (or none to fall back to debug signing)."
+              exit 1
+            fi
+
+            echo "::warning::Persistent keystore secrets are not configured; falling back to ephemeral debug signing. In-place Obtainium updates may fail across builds."
+            SIGNING_MODE="debug-fallback"
+          else
+            SIGNING_MODE="debug-ephemeral"
+          fi
 
           DEBUG_KEYSTORE="${RUNNER_TEMP}/debug.keystore"
           keytool -genkeypair \
@@ -138,6 +178,7 @@ jobs:
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=${DEBUG_KEYSTORE}" >> "${GITHUB_ENV}"
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "${GITHUB_ENV}"
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "${GITHUB_ENV}"
+          echo "SIGNING_MODE=${SIGNING_MODE}" >> "${GITHUB_ENV}"
 
       - name: Import project and scan logs for errors
         shell: bash
@@ -192,6 +233,38 @@ jobs:
           path: ${{ env.APK_PATH }}
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish rolling dev-latest pre-release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          SHORT_SHA="${GITHUB_SHA::7}"
+          NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
+
+          # Recreate the release so Obtainium sees a fresh release date/timestamp
+          # and move the dev-latest tag to the pushed main commit.
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release delete "${RELEASE_TAG}" --yes
+          fi
+          git push --force origin "${GITHUB_SHA}:refs/tags/${RELEASE_TAG}"
+
+          {
+            echo "Rolling \`arm64-v8a\` debug build from \`main\` commit \`${GITHUB_SHA}\`."
+            echo ""
+            echo "- **Signing:** \`${SIGNING_MODE}\`"
+            if [ "${SIGNING_MODE}" = "debug-fallback" ]; then
+              echo "- **Note:** Signed with an ephemeral debug keystore (persistent secrets not configured). Uninstall the previous build if Android rejects the signature."
+            fi
+          } > "${NOTES_FILE}"
+
+          gh release create "${RELEASE_TAG}" "${APK_PATH}" \
+            --title "Dev Latest (${SHORT_SHA})" \
+            --notes-file "${NOTES_FILE}" \
+            --prerelease \
+            --latest=false
 
       - name: Upload CI logs on failure
         if: failure()
