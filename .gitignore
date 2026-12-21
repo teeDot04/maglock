@@ -1,0 +1,17 @@
+# Godot 4 generated files
+.godot/
+
+# Exported builds and Android build directory
+build/
+android/
+*.apk
+*.aab
+*.idsig
+
+# Signing keys (never commit keystores)
+*.keystore
+*.jks
+*.p12
+
+# Local temporary files
+*.tmp
