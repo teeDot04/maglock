@@ -13,6 +13,7 @@ config_version=5
 config/name="Maglock"
 run/main_scene="res://scenes/boot_check.tscn"
 config/features=PackedStringArray("4.8", "Mobile")
+config/icon="res://icon.svg"
 
 [display]
 
