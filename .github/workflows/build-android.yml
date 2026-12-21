@@ -1,0 +1,203 @@
+name: Build Android (Debug arm64-v8a)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_RELEASE: "4.8-stable"
+  GODOT_TEMPLATE_DIR: "4.8.stable"
+  GODOT_EDITOR_SETTINGS_FILE: "editor_settings-4.8.tres"
+  ANDROID_BUILD_TOOLS_VERSION: "36.1.0"
+  ANDROID_PLATFORM_VERSION: "36"
+  APK_PATH: "build/android/maglock-debug.apk"
+
+jobs:
+  build-android-debug:
+    name: Import & Export Android arm64-v8a Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up OpenJDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Ensure required Android SDK packages are installed
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          if [ ! -d "${SDK_ROOT}" ]; then
+            echo "::error::Android SDK directory not found at ${SDK_ROOT}"
+            exit 1
+          fi
+          echo "ANDROID_HOME=${SDK_ROOT}" >> "${GITHUB_ENV}"
+          echo "ANDROID_SDK_ROOT=${SDK_ROOT}" >> "${GITHUB_ENV}"
+
+          SDKMANAGER="${SDK_ROOT}/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "${SDKMANAGER}" ]; then
+            echo "::error::Expected Android sdkmanager at ${SDKMANAGER} (required by Godot 4.8)"
+            exit 1
+          fi
+
+          MISSING_PACKAGES=()
+          [ -x "${SDK_ROOT}/platform-tools/adb" ] || MISSING_PACKAGES+=("platform-tools")
+          [ -x "${SDK_ROOT}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/apksigner" ] || MISSING_PACKAGES+=("build-tools;${ANDROID_BUILD_TOOLS_VERSION}")
+          [ -d "${SDK_ROOT}/platforms/android-${ANDROID_PLATFORM_VERSION}" ] || MISSING_PACKAGES+=("platforms;android-${ANDROID_PLATFORM_VERSION}")
+
+          if [ "${#MISSING_PACKAGES[@]}" -gt 0 ]; then
+            echo "Installing missing Android SDK packages: ${MISSING_PACKAGES[*]}"
+            { yes || true; } | "${SDKMANAGER}" --licenses > /dev/null
+            "${SDKMANAGER}" "${MISSING_PACKAGES[@]}"
+          else
+            echo "All required Android SDK packages are already installed."
+          fi
+
+      - name: Cache Godot 4.8-stable binary and export templates
+        id: cache-godot
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/bin/godot
+            ~/.local/share/godot/export_templates/${{ env.GODOT_TEMPLATE_DIR }}
+          key: godot-${{ env.GODOT_RELEASE }}-linux-x86_64-templates
+
+      - name: Install Godot 4.8-stable and matching export templates
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_URL="https://github.com/godotengine/godot-builds/releases/download/${GODOT_RELEASE}"
+          GODOT_ZIP="Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
+          TEMPLATES_TPZ="Godot_v${GODOT_RELEASE}_export_templates.tpz"
+          DL_DIR="${RUNNER_TEMP}/godot-dl"
+          mkdir -p "${DL_DIR}" "${HOME}/.local/bin" "${HOME}/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}"
+
+          curl -fsSL -o "${DL_DIR}/SHA512-SUMS.txt" "${BASE_URL}/SHA512-SUMS.txt"
+          curl -fsSL -o "${DL_DIR}/${GODOT_ZIP}" "${BASE_URL}/${GODOT_ZIP}"
+          curl -fsSL -o "${DL_DIR}/${TEMPLATES_TPZ}" "${BASE_URL}/${TEMPLATES_TPZ}"
+
+          (
+            cd "${DL_DIR}"
+            grep -E "  (${GODOT_ZIP}|${TEMPLATES_TPZ})$" SHA512-SUMS.txt | sha512sum -c -
+          )
+
+          unzip -q -o "${DL_DIR}/${GODOT_ZIP}" -d "${DL_DIR}/editor"
+          mv "${DL_DIR}/editor/Godot_v${GODOT_RELEASE}_linux.x86_64" "${HOME}/.local/bin/godot"
+          chmod +x "${HOME}/.local/bin/godot"
+
+          unzip -q -o "${DL_DIR}/${TEMPLATES_TPZ}" -d "${DL_DIR}/templates_extract"
+          mv "${DL_DIR}/templates_extract/templates/"* "${HOME}/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/"
+          rm -rf "${DL_DIR}"
+
+          test -x "${HOME}/.local/bin/godot"
+          test -f "${HOME}/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/android_debug.apk"
+          test -f "${HOME}/.local/share/godot/export_templates/${GODOT_TEMPLATE_DIR}/android_release.apk"
+
+      - name: Configure Godot PATH, Editor Settings, and CI debug keystore
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+          "${HOME}/.local/bin/godot" --version
+
+          mkdir -p "${HOME}/.config/godot"
+          cat > "${HOME}/.config/godot/${GODOT_EDITOR_SETTINGS_FILE}" <<EOF
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/java_sdk_path = "${JAVA_HOME}"
+          export/android/android_sdk_path = "${ANDROID_HOME}"
+          EOF
+
+          DEBUG_KEYSTORE="${RUNNER_TEMP}/debug.keystore"
+          keytool -genkeypair \
+            -keystore "${DEBUG_KEYSTORE}" \
+            -storepass android \
+            -alias androiddebugkey \
+            -keypass android \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=${DEBUG_KEYSTORE}" >> "${GITHUB_ENV}"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "${GITHUB_ENV}"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "${GITHUB_ENV}"
+
+      - name: Import project and scan logs for errors
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/logs
+          godot --headless --path . --import 2>&1 | tee build/logs/import.log
+          if grep -E "(SCRIPT ERROR|ERROR:)" build/logs/import.log; then
+            echo "::error::Godot import produced SCRIPT ERROR or ERROR: entries."
+            exit 1
+          fi
+
+      - name: Check GDScript syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build/logs
+          godot --headless --path . --check-only --script res://scenes/boot_check.gd 2>&1 | tee build/logs/check-script.log
+          if grep -E "(SCRIPT ERROR|ERROR:)" build/logs/check-script.log; then
+            echo "::error::GDScript check produced SCRIPT ERROR or ERROR: entries."
+            exit 1
+          fi
+
+      - name: Export debug arm64-v8a APK and scan logs for errors
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$(dirname "${APK_PATH}")" build/logs
+          godot --headless --path . --export-debug "Android" "${APK_PATH}" 2>&1 | tee build/logs/export-android.log
+          if grep -E "(SCRIPT ERROR|ERROR:)" build/logs/export-android.log; then
+            echo "::error::Godot Android export produced SCRIPT ERROR or ERROR: entries."
+            exit 1
+          fi
+          test -s "${APK_PATH}"
+
+      - name: Verify APK ABI contents and signature
+        shell: bash
+        run: |
+          set -euo pipefail
+          unzip -l "${APK_PATH}" | grep "lib/arm64-v8a/libgodot_android.so"
+          if unzip -l "${APK_PATH}" | grep -E "lib/(armeabi-v7a|x86|x86_64)/"; then
+            echo "::error::Unexpected non-arm64-v8a native libraries found in APK."
+            exit 1
+          fi
+          "${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/apksigner" verify --print-certs "${APK_PATH}"
+          ls -lh "${APK_PATH}"
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: maglock-android-debug-arm64
+          path: ${{ env.APK_PATH }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload CI logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-android-logs
+          path: build/logs/
+          if-no-files-found: ignore
+          retention-days: 7
