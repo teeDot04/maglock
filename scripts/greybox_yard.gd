@@ -23,6 +23,8 @@ var _mat_berm: StandardMaterial3D
 var _mat_tan: StandardMaterial3D
 var _mat_tent: StandardMaterial3D
 var _mat_steel: StandardMaterial3D
+var _mat_roof: StandardMaterial3D
+var _mat_rubber: StandardMaterial3D
 var _mat_olive: StandardMaterial3D
 var _mat_glass: StandardMaterial3D
 var _mat_solar: StandardMaterial3D
@@ -121,19 +123,22 @@ func _process(delta: float) -> void:
 
 
 func _init_materials() -> void:
-	_mat_plain = _make_mat(Color(0.486, 0.361, 0.251), 0.96)
+	_mat_plain = _make_mat(Color(0.48, 0.41, 0.33), 0.96)
 	_mat_apron = _make_mat(Color(0.439, 0.431, 0.408), 0.93)
-	_mat_berm = _make_mat(Color(0.576, 0.439, 0.302), 0.96)
+	_mat_berm = _make_mat(Color(0.54, 0.47, 0.38), 0.96)
 	_mat_tan = _make_mat(Color(0.761, 0.671, 0.518), 0.88)
 	_mat_tent = _make_mat(Color(0.824, 0.773, 0.659), 0.92)
-	_mat_steel = _make_mat(Color(0.239, 0.259, 0.278), 0.78)
-	_mat_olive = _make_mat(Color(0.310, 0.341, 0.231), 0.88)
+	_mat_steel = _make_mat(Color(0.24, 0.26, 0.28), 0.62)
+	_mat_steel.metallic = 0.35
+	_mat_roof = _make_mat(Color(0.46, 0.48, 0.45), 0.72)
+	_mat_rubber = _make_mat(Color(0.11, 0.115, 0.12), 0.92)
+	_mat_olive = _make_mat(Color(0.310, 0.341, 0.231), 0.86)
 	_mat_glass = _make_mat(Color(0.102, 0.141, 0.180), 0.25)
 	_mat_solar = _make_mat(Color(0.110, 0.180, 0.298), 0.30)
 	_mat_solar.metallic = 0.55
 	_mat_white = _make_mat(Color(0.878, 0.871, 0.831), 0.90)
 	_mat_rust = _make_mat(Color(0.659, 0.251, 0.180), 0.82)
-	_mat_hill = _make_mat(Color(0.522, 0.471, 0.361), 0.97)
+	_mat_hill = _make_mat(Color(0.54, 0.50, 0.42), 0.98)
 	_mat_hill.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mat_foliage = _make_mat(Color(0.369, 0.376, 0.235), 0.95)
 	_mat_beacon = _make_mat(Color(1.0, 0.18, 0.12), 1.0, true)
@@ -141,13 +146,12 @@ func _init_materials() -> void:
 	_mat_puff_world = _make_mat(Color(0.84, 0.80, 0.72), 1.0, true)
 	_mat_puff_target = _make_mat(Color(1.0, 0.74, 0.24), 1.0, true)
 
-	_apply_pbr(_mat_plain, "res://assets/textures/murram_dirt", false, false, Color(0.98, 0.86, 0.74))
-	_apply_pbr(_mat_berm, "res://assets/textures/murram_dirt", false, false, Color(1.0, 0.90, 0.76))
+	_apply_pbr(_mat_plain, "res://assets/textures/murram_dirt", false, false, Color(0.84, 0.81, 0.74))
+	_apply_pbr(_mat_berm, "res://assets/textures/murram_dirt", false, false, Color(0.90, 0.86, 0.78))
 	_apply_pbr(_mat_apron, "res://assets/textures/concrete_worn", false, true, Color(0.92, 0.94, 0.98))
 	_apply_pbr(_mat_tan, "res://assets/textures/camp_wall", false, true, Color(0.98, 0.93, 0.85))
 	_apply_pbr(_mat_tent, "res://assets/textures/tent_fabric", false, true, Color(0.84, 0.86, 0.72))
-	_apply_pbr(_mat_steel, "res://assets/textures/metal_roof", true, true, Color(0.42, 0.44, 0.40))
-	_apply_pbr(_mat_olive, "res://assets/textures/metal_roof", true, true, Color(0.48, 0.52, 0.39))
+	_apply_pbr(_mat_roof, "res://assets/textures/metal_roof", true, true, Color(0.46, 0.48, 0.45))
 
 	_unit_box = BoxMesh.new()
 	_unit_box.size = Vector3.ONE
@@ -264,9 +268,10 @@ func _build_savanna_hills() -> void:
 	const BASE_Y: float = -4.0
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(-1)
+	st.set_smooth_group(1)
 	var base_pts: Array[Vector3] = []
 	var peak_pts: Array[Vector3] = []
+	var ring_norms: Array[Vector3] = []
 	for i: int in range(SEGS):
 		var a: float = TAU * float(i) / float(SEGS)
 		var r: float = 157.0 + 18.0 * sin(a * 3.0 + 0.5) + 9.0 * cos(a * 7.0 - 0.9)
@@ -277,14 +282,30 @@ func _build_savanna_hills() -> void:
 		base_pts.append(Vector3(cos(a) * r, BASE_Y, sin(a) * r))
 		peak_pts.append(Vector3(cos(a) * r, h, sin(a) * r))
 	for i: int in range(SEGS):
+		var prev_i: int = (i - 1 + SEGS) % SEGS
+		var next_i: int = (i + 1) % SEGS
+		var tang: Vector3 = (peak_pts[next_i] - peak_pts[prev_i]).normalized()
+		var slope_up: Vector3 = (peak_pts[i] - base_pts[i]).normalized()
+		var smooth_n: Vector3 = tang.cross(slope_up).normalized()
+		if smooth_n.dot(Vector3(-base_pts[i].x, 0.0, -base_pts[i].z)) < 0.0:
+			smooth_n = -smooth_n
+		ring_norms.append((smooth_n + Vector3(0.0, 0.58, 0.0)).normalized())
+	for i: int in range(SEGS):
 		var j: int = (i + 1) % SEGS
+		var ni: Vector3 = ring_norms[i]
+		var nj: Vector3 = ring_norms[j]
+		st.set_normal(ni)
 		st.add_vertex(base_pts[i])
+		st.set_normal(ni)
 		st.add_vertex(peak_pts[i])
+		st.set_normal(nj)
 		st.add_vertex(peak_pts[j])
+		st.set_normal(ni)
 		st.add_vertex(base_pts[i])
+		st.set_normal(nj)
 		st.add_vertex(peak_pts[j])
+		st.set_normal(nj)
 		st.add_vertex(base_pts[j])
-	st.generate_normals()
 	var hills: MeshInstance3D = MeshInstance3D.new()
 	hills.mesh = st.commit()
 	hills.material_override = _mat_hill
@@ -404,7 +425,7 @@ func _build_range_lane() -> void:
 	_add_box(Vector3(1.5, 0.525, -13.2), Vector3(3.0, 1.05, 0.55), _mat_berm, true, true)
 	# 2.0 m stacked ammo/supply container supporting elevated target at (4.5, 2.0, -18.0).
 	_add_box(Vector3(4.5, 1.0, -18.0), Vector3(3.2, 2.0, 2.2), _mat_olive, true, true)
-	_add_box(Vector3(4.5, 1.92, -18.0), Vector3(3.28, 0.16, 2.28), _mat_tan, false, false)
+	_add_box(Vector3(4.5, 1.92, -18.0), Vector3(3.28, 0.16, 2.28), _mat_roof, false, false)
 
 
 func _build_ops_zone() -> void:
@@ -461,7 +482,7 @@ func _build_solar_building(origin: Vector3, sz: Vector3) -> void:
 	_add_box(origin + Vector3(0.0, 1.95, -sz.z * 0.5 - 0.04), Vector3(3.8, 0.85, 0.08), _mat_glass, false, false)
 	# East entry stoop + overhead awning + side AC units.
 	_add_box(origin + Vector3(sz.x * 0.5 + 0.80, 0.18, 0.2), Vector3(1.6, 0.36, 2.4), _mat_apron, false, true)
-	_add_box(origin + Vector3(sz.x * 0.5 + 0.72, 2.62, 0.2), Vector3(1.45, 0.10, 2.5), _mat_steel, false, false)
+	_add_box(origin + Vector3(sz.x * 0.5 + 0.72, 2.62, 0.2), Vector3(1.45, 0.10, 2.5), _mat_roof, false, false)
 	for az: float in [-2.4, 2.4]:
 		_add_box(origin + Vector3(-sz.x * 0.5 - 0.32, 1.50, az), Vector3(0.64, 0.85, 1.1), _mat_steel, false, false)
 	# Angled roof solar panel arrays (2 rows, cast_shadow = OFF).
@@ -486,7 +507,7 @@ func _build_helipad_and_chopper() -> void:
 	for sx: float in [-1.85, 1.85]:
 		_add_box(Vector3(cx + sx, 0.88, cz - 0.8), Vector3(0.60, 0.64, 7.6), _mat_olive, false, true)
 		for wz: float in [-3.4, 2.2]:
-			_add_mesh(_cyl_wheel, Vector3(cx + sx * 0.96, 0.48, cz + wz), _mat_steel, Vector3(0.0, 0.0, PI * 0.5), false)
+			_add_mesh(_cyl_wheel, Vector3(cx + sx * 0.96, 0.48, cz + wz), _mat_rubber, Vector3(0.0, 0.0, PI * 0.5), false)
 	# Twin rotor pylons + flat overhead rotor blades (cast_shadow = OFF).
 	for pz: float in [-5.1, 4.6]:
 		_add_box(Vector3(cx, 3.92, cz + pz), Vector3(1.15, 1.16, 1.75), _mat_olive, true, false)
@@ -495,18 +516,18 @@ func _build_helipad_and_chopper() -> void:
 	# Flush walkable open rear cargo ramp: (18.5, 0.0, 4.8) -> (18.5, 0.72, 0.75).
 	_add_ramp(cx, 4.8, 0.75, 0.72, 2.84, 0.16, _mat_olive, true)
 
-	# Stacked olive ammo crates + rust fuel drums (cast_shadow = OFF).
+	# Stacked olive ammo crates + matte olive fuel drums (cast_shadow = OFF).
 	for group_pos: Vector3 in [Vector3(10.5, 0.0, -14.0), Vector3(10.5, 0.0, 4.0)]:
 		_add_box(group_pos + Vector3(0.0, 0.48, 0.0), Vector3(1.5, 0.96, 1.1), _mat_olive, false, true)
 		_add_box(group_pos + Vector3(0.3, 1.24, 0.0), Vector3(0.95, 0.56, 0.85), _mat_olive, false, true)
 		for dz: float in [-1.25, 1.25]:
-			_add_mesh(_cyl_drum, group_pos + Vector3(-0.35, 0.47, dz), _mat_rust, Vector3.ZERO, false, true)
+			_add_mesh(_cyl_drum, group_pos + Vector3(-0.35, 0.47, dz), _mat_olive, Vector3.ZERO, false, true)
 
 
 func _build_south_gate_and_trucks() -> void:
 	# Guard booth + flanking Hesco wings + raised red/white drop-bar arm at gate x in [-3.5, 5.5].
 	_add_box(Vector3(-5.2, 1.25, 30.5), Vector3(2.3, 2.5, 2.3), _mat_tan, true, true)
-	_add_box(Vector3(-5.2, 2.58, 30.5), Vector3(2.65, 0.18, 2.65), _mat_steel, false, false)
+	_add_box(Vector3(-5.2, 2.58, 30.5), Vector3(2.65, 0.18, 2.65), _mat_roof, false, false)
 	_add_box(Vector3(-4.01, 1.65, 30.5), Vector3(0.08, 0.80, 1.5), _mat_glass, false, false)
 	_add_box(Vector3(-8.0, 0.65, 30.8), Vector3(4.2, 1.30, 1.0), _mat_berm, true, true)
 	_add_box(Vector3(7.8, 0.65, 30.8), Vector3(4.2, 1.30, 1.0), _mat_berm, true, true)
@@ -530,7 +551,7 @@ func _build_armored_truck(pos: Vector3) -> void:
 	_add_box(pos + Vector3(0.0, 2.38, -0.45), Vector3(0.10, 0.10, 0.95), _mat_steel, false, false)
 	for wx: float in [-1.18, 1.18]:
 		for wz: float in [-1.62, 1.62]:
-			_add_mesh(_cyl_wheel, pos + Vector3(wx, 0.48, wz), _mat_steel, Vector3(0.0, 0.0, PI * 0.5), false)
+			_add_mesh(_cyl_wheel, pos + Vector3(wx, 0.48, wz), _mat_rubber, Vector3(0.0, 0.0, PI * 0.5), false)
 
 
 func _build_watchtower() -> void:
@@ -541,7 +562,7 @@ func _build_watchtower() -> void:
 	for sx: float in [-1.85, 1.85]:
 		for sz: float in [-1.85, 1.85]:
 			_add_box(Vector3(tx + sx, 2.80, tz + sz), Vector3(0.22, 5.60, 0.22), _mat_steel, false, true)
-	_add_box(Vector3(tx, 5.68, tz), Vector3(4.8, 0.18, 4.8), _mat_steel, true, false)
+	_add_box(Vector3(tx, 5.68, tz), Vector3(4.8, 0.18, 4.8), _mat_roof, true, false)
 	# 0.95 m parapet walls on South, East, West edges (North entry edge open).
 	_add_box(Vector3(tx, 3.675, tz + 1.91), Vector3(4.0, 0.95, 0.18), _mat_tan, true, true)
 	_add_box(Vector3(tx - 1.91, 3.675, tz), Vector3(0.18, 0.95, 4.0), _mat_tan, true, true)
@@ -680,7 +701,23 @@ func _get_batch_st(mat: StandardMaterial3D, cast_shadow: bool) -> SurfaceTool:
 
 
 func _queue_mesh(mesh: Mesh, xform: Transform3D, mat: StandardMaterial3D, cast_shadow: bool) -> void:
-	_get_batch_st(mat, cast_shadow).append_from(mesh, 0, xform)
+	var st: SurfaceTool = _get_batch_st(mat, cast_shadow)
+	var arr: Array = mesh.surface_get_arrays(0)
+	if arr.is_empty():
+		return
+	var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	var norms: PackedVector3Array = arr[Mesh.ARRAY_NORMAL] as PackedVector3Array
+	var uvs: PackedVector2Array = arr[Mesh.ARRAY_TEX_UV] as PackedVector2Array
+	var indices: PackedInt32Array = arr[Mesh.ARRAY_INDEX] as PackedInt32Array
+	var normal_basis: Basis = xform.basis.inverse().transposed()
+	var tri_count: int = indices.size() if indices.size() > 0 else verts.size()
+	for k: int in range(tri_count):
+		var vi: int = indices[k] if indices.size() > 0 else k
+		if vi < norms.size():
+			st.set_normal((normal_basis * norms[vi]).normalized())
+		if vi < uvs.size():
+			st.set_uv(uvs[vi])
+		st.add_vertex(xform * verts[vi])
 
 
 func _queue_box(center: Vector3, size: Vector3, rot: Vector3, mat: StandardMaterial3D, cast_shadow: bool) -> void:
