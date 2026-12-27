@@ -1,0 +1,6 @@
+All textures CC0 from Poly Haven (1K JPG):
+- murram_dirt_*.jpg (Poly Haven: dry_mud_field_001)
+- concrete_worn_*.jpg (Poly Haven: concrete_floor_worn_001)
+- camp_wall_*.jpg (Poly Haven: beige_wall_002)
+- metal_roof_*.jpg (Poly Haven: corrugated_iron)
+- tent_fabric_*.jpg (Poly Haven: hessian_230)
