@@ -627,7 +627,7 @@ func _fire_shot(ads_active: bool) -> void:
 		var target_node: Node = collider.get_meta("target_ref") as Node
 		var is_head: bool = bool(collider.get_meta("is_head", false))
 		var dmg: float = _active_weapon.damage * (_active_weapon.headshot_mult if is_head else 1.0)
-		var is_kill: bool = bool(target_node.call("apply_hit", dmg, is_head)) if (target_node != null and target_node.has_method("apply_hit")) else false
+		var is_kill: bool = bool(target_node.call("apply_hit", dmg, is_head, hit_pos)) if (target_node != null and target_node.has_method("apply_hit")) else false
 		hit_confirmed.emit(is_head, is_kill)
 		shot_fired.emit(start_pos, hit_pos, false, true, is_head, is_kill)
 		return

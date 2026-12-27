@@ -10,15 +10,19 @@ const TRACER_LIFETIME: float = 0.065
 const PUFF_POOL_SIZE: int = 6
 const PUFF_LIFETIME: float = 0.14
 const BEACON_INTERVAL: float = 0.9
-const PAD_CENTER_Y: float = 0.0
-const PAD_THICKNESS: float = 0.03
-const STRIPE_CENTER_Y: float = 0.025
-const STRIPE_THICKNESS: float = 0.014
+const PAD_CENTER_Y: float = 0.009
+const PAD_THICKNESS: float = 0.018
+const WORN_CENTER_Y: float = 0.0185
+const WORN_THICKNESS: float = 0.009
+const STRIPE_CENTER_Y: float = 0.030
+const STRIPE_THICKNESS: float = 0.012
 const TEX_TILE_M: float = 3.5
 const TEX_TILE_DIRT_M: float = 9.0
 
 var _mat_plain: StandardMaterial3D
+var _mat_transition: StandardMaterial3D
 var _mat_apron: StandardMaterial3D
+var _mat_apron_worn: StandardMaterial3D
 var _mat_berm: StandardMaterial3D
 var _mat_tan: StandardMaterial3D
 var _mat_tent: StandardMaterial3D
@@ -31,7 +35,11 @@ var _mat_solar: StandardMaterial3D
 var _mat_white: StandardMaterial3D
 var _mat_rust: StandardMaterial3D
 var _mat_hill: StandardMaterial3D
+var _mat_hill_far: StandardMaterial3D
 var _mat_foliage: StandardMaterial3D
+var _mat_rock_light: StandardMaterial3D
+var _mat_rock_dark: StandardMaterial3D
+var _mat_grass: StandardMaterial3D
 var _mat_beacon: StandardMaterial3D
 var _mat_tracer: StandardMaterial3D
 var _mat_puff_world: StandardMaterial3D
@@ -44,6 +52,8 @@ var _box_indices: PackedInt32Array = PackedInt32Array()
 var _cyl_drum: CylinderMesh
 var _cyl_wheel: CylinderMesh
 var _cyl_dish: CylinderMesh
+var _rock_mesh: ArrayMesh
+var _grass_mesh: ArrayMesh
 var _static_world: StaticBody3D
 var _batch_map: Dictionary = {}
 var _batch_sts: Array[SurfaceTool] = []
@@ -123,9 +133,11 @@ func _process(delta: float) -> void:
 
 
 func _init_materials() -> void:
-	_mat_plain = _make_mat(Color(0.48, 0.41, 0.33), 0.96)
-	_mat_apron = _make_mat(Color(0.439, 0.431, 0.408), 0.93)
-	_mat_berm = _make_mat(Color(0.54, 0.47, 0.38), 0.96)
+	_mat_plain = _make_mat(Color(0.54, 0.48, 0.39), 0.96)
+	_mat_transition = _make_mat(Color(0.42, 0.36, 0.29), 0.96)
+	_mat_apron = _make_mat(Color(0.44, 0.435, 0.415), 0.93)
+	_mat_apron_worn = _make_mat(Color(0.36, 0.35, 0.32), 0.95)
+	_mat_berm = _make_mat(Color(0.56, 0.50, 0.41), 0.96)
 	_mat_tan = _make_mat(Color(0.761, 0.671, 0.518), 0.88)
 	_mat_tent = _make_mat(Color(0.824, 0.773, 0.659), 0.92)
 	_mat_steel = _make_mat(Color(0.24, 0.26, 0.28), 0.62)
@@ -138,17 +150,28 @@ func _init_materials() -> void:
 	_mat_solar.metallic = 0.55
 	_mat_white = _make_mat(Color(0.878, 0.871, 0.831), 0.90)
 	_mat_rust = _make_mat(Color(0.659, 0.251, 0.180), 0.82)
-	_mat_hill = _make_mat(Color(0.54, 0.50, 0.42), 0.98)
+	_mat_hill = _make_mat(Color(1.0, 1.0, 1.0), 0.98)
 	_mat_hill.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mat_hill.vertex_color_use_as_albedo = true
+	_mat_hill_far = _make_mat(Color(0.68, 0.67, 0.64), 1.0)
+	_mat_hill_far.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mat_foliage = _make_mat(Color(0.369, 0.376, 0.235), 0.95)
+	_mat_rock_light = _make_mat(Color(0.55, 0.50, 0.43), 0.94)
+	_mat_rock_dark = _make_mat(Color(0.38, 0.34, 0.29), 0.96)
+	_mat_grass = _make_mat(Color(0.62, 0.55, 0.34), 0.98)
+	_mat_grass.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mat_beacon = _make_mat(Color(1.0, 0.18, 0.12), 1.0, true)
 	_mat_tracer = _make_mat(Color(1.0, 0.90, 0.58), 1.0, true)
 	_mat_puff_world = _make_mat(Color(0.84, 0.80, 0.72), 1.0, true)
 	_mat_puff_target = _make_mat(Color(1.0, 0.74, 0.24), 1.0, true)
 
-	_apply_pbr(_mat_plain, "res://assets/textures/murram_dirt", false, false, Color(0.84, 0.81, 0.74))
-	_apply_pbr(_mat_berm, "res://assets/textures/murram_dirt", false, false, Color(0.90, 0.86, 0.78))
-	_apply_pbr(_mat_apron, "res://assets/textures/concrete_worn", false, true, Color(0.92, 0.94, 0.98))
+	_apply_pbr(_mat_plain, "res://assets/textures/murram_dirt", false, false, Color(0.95, 0.92, 0.86))
+	_mat_plain.vertex_color_use_as_albedo = true
+	_apply_pbr(_mat_hill, "res://assets/textures/murram_dirt", false, false, Color(0.96, 0.92, 0.85))
+	_apply_pbr(_mat_transition, "res://assets/textures/murram_dirt", false, false, Color(0.74, 0.69, 0.60))
+	_apply_pbr(_mat_berm, "res://assets/textures/murram_dirt", false, false, Color(0.86, 0.82, 0.72))
+	_apply_pbr(_mat_apron, "res://assets/textures/concrete_worn", false, true, Color(0.92, 0.94, 0.96))
+	_apply_pbr(_mat_apron_worn, "res://assets/textures/concrete_worn", false, false, Color(0.76, 0.74, 0.70))
 	_apply_pbr(_mat_tan, "res://assets/textures/camp_wall", false, true, Color(0.98, 0.93, 0.85))
 	_apply_pbr(_mat_tent, "res://assets/textures/tent_fabric", false, true, Color(0.84, 0.86, 0.72))
 	_apply_pbr(_mat_roof, "res://assets/textures/metal_roof", true, true, Color(0.46, 0.48, 0.45))
@@ -174,6 +197,8 @@ func _init_materials() -> void:
 	_cyl_dish.bottom_radius = 0.26
 	_cyl_dish.height = 0.48
 	_cyl_dish.radial_segments = 8
+	_rock_mesh = _build_rock_mesh()
+	_grass_mesh = _build_grass_mesh()
 
 
 func _make_mat(col: Color, rough: float, unshaded: bool = false) -> StandardMaterial3D:
@@ -246,7 +271,7 @@ func _build_lighting_and_sky() -> void:
 	_env.tonemap_exposure = 1.0
 	_env.fog_enabled = true
 	_env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	_env.fog_density = 0.0042
+	_env.fog_density = 0.0048
 	_env.fog_aerial_perspective = 1.0
 	var world_env: WorldEnvironment = WorldEnvironment.new()
 	world_env.environment = _env
@@ -263,54 +288,163 @@ func _build_lighting_and_sky() -> void:
 	add_child(_sun)
 
 
+func _sample_road_center_x(z: float) -> float:
+	if z <= 30.0:
+		return 1.0
+	return 1.0 + sin((z - 30.0) * 0.052) * 4.4
+
+
+func _sample_hill_y(x: float, z: float) -> float:
+	var r: float = sqrt(x * x + z * z)
+	if r <= 40.0:
+		return 0.0
+	var t_in: float = clampf((r - 40.0) / 58.0, 0.0, 1.0)
+	var rise: float = t_in * t_in * (3.0 - 2.0 * t_in)
+	var t_out: float = clampf((180.0 - r) / 36.0, 0.0, 1.0)
+	var fade_out: float = t_out * t_out * (3.0 - 2.0 * t_out)
+	var ang: float = atan2(z, x)
+	var rolling: float = 5.5 + 3.6 * sin(x * 0.031 + 0.6) * cos(z * 0.028 - 0.3) + 2.8 * sin(ang * 3.0 - 0.8) + 1.8 * cos(ang * 6.0 + 0.4)
+	# Elevated rocky bluff behind camp ops/backstop (-Z/-X), echoing the reference ridge.
+	var dx_b: float = x + 22.0
+	var dz_b: float = z + 72.0
+	var bluff: float = 12.5 * exp(-((dx_b * dx_b) / 2200.0 + (dz_b * dz_b) / 680.0))
+	var dx_e: float = x - 88.0
+	var dz_e: float = z + 18.0
+	var east_ridge: float = 7.5 * exp(-((dx_e * dx_e) / 2400.0 + (dz_e * dz_e) / 3600.0))
+	# Keep a gentle open corridor along the curving south exit road.
+	var road_clear: float = 1.0
+	if z > 32.0:
+		var road_d: float = absf(x - _sample_road_center_x(z))
+		var rt: float = clampf((road_d - 6.0) / 14.0, 0.0, 1.0)
+		road_clear = 0.14 + 0.86 * (rt * rt * (3.0 - 2.0 * rt))
+	return maxf(0.0, (rolling + bluff + east_ridge) * rise * fade_out * road_clear)
+
+
+func _sample_ground_color(x: float, z: float) -> Color:
+	var n1: float = 0.5 + 0.5 * sin(x * 0.072 + 0.4) * cos(z * 0.064 - 0.2)
+	var n2: float = 0.5 + 0.5 * sin((x + z) * 0.048 - 1.1)
+	var earth: Color = Color(0.76, 0.68, 0.56)
+	var straw: Color = Color(0.80, 0.72, 0.50)
+	var gravel: Color = Color(0.67, 0.65, 0.61)
+	var rut: Color = Color(0.56, 0.49, 0.40)
+	var col: Color = earth.lerp(straw, clampf(n1 * 0.75 + n2 * 0.25 - 0.12, 0.0, 0.88))
+
+	# Soft weathered gravel wash around the camp yard interior.
+	var in_x: float = 1.0 - clampf((absf(x) - 22.0) / 12.0, 0.0, 1.0)
+	var in_z: float = 1.0 - clampf((absf(z) - 24.0) / 11.0, 0.0, 1.0)
+	col = col.lerp(gravel, in_x * in_z * 0.48)
+
+	# Darker worn dirt right along the perimeter fence zone (organic edge transition).
+	var fence_d: float = minf(absf(absf(x) - 30.0), absf(absf(z) - 32.0))
+	if absf(x) < 36.0 and absf(z) < 38.0 and fence_d < 5.0:
+		col = col.lerp(rut, (1.0 - fence_d / 5.0) * 0.32)
+
+	# Curved south exit dirt road & twin compacted wheel ruts.
+	if z > 24.0 and z < 115.0:
+		var rc: float = _sample_road_center_x(z)
+		var rd: float = absf(x - rc)
+		if rd < 11.0:
+			var road_w: float = 1.0 - clampf((rd - 3.0) / 8.0, 0.0, 1.0)
+			col = col.lerp(earth.darkened(0.08), road_w * 0.55)
+			var rut_l: float = exp(-pow(x - (rc - 1.5), 2.0) / 1.4)
+			var rut_r: float = exp(-pow(x - (rc + 1.5), 2.0) / 1.4)
+			col = col.lerp(rut, clampf(rut_l + rut_r, 0.0, 1.0) * 0.52)
+	return col
+
+
 func _build_savanna_hills() -> void:
+	# Layer 1 — Sloped midground rolling savanna hills + rocky bluff (1 batched draw call).
 	const SEGS: int = 48
-	const BASE_Y: float = -4.0
+	const RINGS: int = 8
+	const R_MIN: float = 38.0
+	const R_MAX: float = 166.0
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	st.set_smooth_group(1)
-	var base_pts: Array[Vector3] = []
-	var peak_pts: Array[Vector3] = []
-	var ring_norms: Array[Vector3] = []
-	for i: int in range(SEGS):
-		var a: float = TAU * float(i) / float(SEGS)
-		var r: float = 157.0 + 18.0 * sin(a * 3.0 + 0.5) + 9.0 * cos(a * 7.0 - 0.9)
-		var raw_h: float = 16.5 + 7.5 * sin(a * 4.0 + 0.8) + 4.5 * sin(a * 9.0 - 0.3)
-		var h: float = clampf(raw_h, 8.0, 26.0)
-		if h > 22.0:
-			h = lerpf(h, 23.0, 0.55)
-		base_pts.append(Vector3(cos(a) * r, BASE_Y, sin(a) * r))
-		peak_pts.append(Vector3(cos(a) * r, h, sin(a) * r))
-	for i: int in range(SEGS):
-		var prev_i: int = (i - 1 + SEGS) % SEGS
-		var next_i: int = (i + 1) % SEGS
-		var tang: Vector3 = (peak_pts[next_i] - peak_pts[prev_i]).normalized()
-		var slope_up: Vector3 = (peak_pts[i] - base_pts[i]).normalized()
-		var smooth_n: Vector3 = tang.cross(slope_up).normalized()
-		if smooth_n.dot(Vector3(-base_pts[i].x, 0.0, -base_pts[i].z)) < 0.0:
-			smooth_n = -smooth_n
-		ring_norms.append((smooth_n + Vector3(0.0, 0.58, 0.0)).normalized())
-	for i: int in range(SEGS):
-		var j: int = (i + 1) % SEGS
-		var ni: Vector3 = ring_norms[i]
-		var nj: Vector3 = ring_norms[j]
-		st.set_normal(ni)
-		st.add_vertex(base_pts[i])
-		st.set_normal(ni)
-		st.add_vertex(peak_pts[i])
-		st.set_normal(nj)
-		st.add_vertex(peak_pts[j])
-		st.set_normal(ni)
-		st.add_vertex(base_pts[i])
-		st.set_normal(nj)
-		st.add_vertex(peak_pts[j])
-		st.set_normal(nj)
-		st.add_vertex(base_pts[j])
+	var pts: Array[Vector3] = []
+	var norms: Array[Vector3] = []
+	var cols: Array[Color] = []
+	var uvs: Array[Vector2] = []
+	for ri: int in range(RINGS + 1):
+		var rt: float = float(ri) / float(RINGS)
+		var r: float = lerpf(R_MIN, R_MAX, rt)
+		for si: int in range(SEGS):
+			var a: float = TAU * float(si) / float(SEGS)
+			var px: float = cos(a) * r
+			var pz: float = sin(a) * r
+			var py: float = _sample_hill_y(px, pz) - (0.04 if ri == 0 else 0.0)
+			pts.append(Vector3(px, py, pz))
+			var hx: float = _sample_hill_y(px + 2.0, pz) - _sample_hill_y(px - 2.0, pz)
+			var hz: float = _sample_hill_y(px, pz + 2.0) - _sample_hill_y(px, pz - 2.0)
+			var n: Vector3 = Vector3(-hx, 4.0, -hz).normalized()
+			norms.append(n)
+			var slope: float = 1.0 - n.y
+			var base_c: Color = _sample_ground_color(px, pz)
+			var rock_c: Color = Color(0.55, 0.48, 0.39)
+			var ridge_c: Color = Color(0.75, 0.71, 0.61)
+			var vc: Color = base_c.lerp(rock_c, clampf(slope * 3.4, 0.0, 0.85))
+			vc = vc.lerp(ridge_c, clampf((rt - 0.55) / 0.45, 0.0, 0.65))
+			cols.append(vc)
+			uvs.append(Vector2(px / TEX_TILE_DIRT_M, pz / TEX_TILE_DIRT_M))
+	for ri: int in range(RINGS):
+		var row0: int = ri * SEGS
+		var row1: int = (ri + 1) * SEGS
+		for si: int in range(SEGS):
+			var sj: int = (si + 1) % SEGS
+			var i00: int = row0 + si
+			var i01: int = row0 + sj
+			var i10: int = row1 + si
+			var i11: int = row1 + sj
+			for idx: int in [i00, i10, i11, i00, i11, i01]:
+				st.set_color(cols[idx])
+				st.set_normal(norms[idx])
+				st.set_uv(uvs[idx])
+				st.add_vertex(pts[idx])
 	var hills: MeshInstance3D = MeshInstance3D.new()
 	hills.mesh = st.commit()
 	hills.material_override = _mat_hill
 	hills.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(hills)
+
+	# Layer 2 — Faint distant hazy ridge silhouette fading cleanly into exponential fog.
+	var st_far: SurfaceTool = SurfaceTool.new()
+	st_far.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var f_base: Array[Vector3] = []
+	var f_peak: Array[Vector3] = []
+	var f_norms: Array[Vector3] = []
+	for i: int in range(SEGS):
+		var a: float = TAU * float(i) / float(SEGS)
+		var rf: float = 205.0 + 18.0 * sin(a * 3.0 + 0.9) + 10.0 * cos(a * 5.0 - 0.4)
+		var hf: float = 16.0 + 9.5 * sin(a * 4.0 - 0.5) + 5.0 * cos(a * 7.0 + 0.8)
+		f_base.append(Vector3(cos(a) * (rf - 26.0), -2.0, sin(a) * (rf - 26.0)))
+		f_peak.append(Vector3(cos(a) * rf, clampf(hf, 8.0, 32.0), sin(a) * rf))
+	for i: int in range(SEGS):
+		var prev_i: int = (i - 1 + SEGS) % SEGS
+		var next_i: int = (i + 1) % SEGS
+		var tang: Vector3 = (f_peak[next_i] - f_peak[prev_i]).normalized()
+		var slope_up: Vector3 = (f_peak[i] - f_base[i]).normalized()
+		var sn: Vector3 = tang.cross(slope_up).normalized()
+		if sn.dot(Vector3(-f_base[i].x, 0.0, -f_base[i].z)) < 0.0:
+			sn = -sn
+		f_norms.append((sn + Vector3(0.0, 0.75, 0.0)).normalized())
+	for i: int in range(SEGS):
+		var j: int = (i + 1) % SEGS
+		st_far.set_normal(f_norms[i])
+		st_far.add_vertex(f_base[i])
+		st_far.set_normal(f_norms[i])
+		st_far.add_vertex(f_peak[i])
+		st_far.set_normal(f_norms[j])
+		st_far.add_vertex(f_peak[j])
+		st_far.set_normal(f_norms[i])
+		st_far.add_vertex(f_base[i])
+		st_far.set_normal(f_norms[j])
+		st_far.add_vertex(f_peak[j])
+		st_far.set_normal(f_norms[j])
+		st_far.add_vertex(f_base[j])
+	var far_hills: MeshInstance3D = MeshInstance3D.new()
+	far_hills.mesh = st_far.commit()
+	far_hills.material_override = _mat_hill_far
+	far_hills.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(far_hills)
 
 
 func _build_greybox_geometry() -> void:
@@ -326,20 +460,56 @@ func _build_greybox_geometry() -> void:
 	_build_south_gate_and_trucks()
 	_build_watchtower()
 	_build_plains_vegetation()
+	_build_rocks_and_grass()
 	_build_range_tracks()
 	_flush_static_batches()
 
 
-func _build_ground_and_markings() -> void:
-	# Outer dry murram plain: top strictly at y = 0.0 (collide = true, cast_shadow = OFF).
-	_add_box(Vector3(0.0, -0.5, 0.0), Vector3(280.0, 1.0, 280.0), _mat_plain, false, true)
-	# Level 1 concrete pads / gravel apron (top y = 0.015, non-overlapping X/Z regions).
-	_add_pad(Vector3(-17.5, PAD_CENTER_Y, 1.5), Vector3(22.0, PAD_THICKNESS, 56.0), _mat_apron)
-	_add_pad(Vector3(11.0, PAD_CENTER_Y, 25.5), Vector3(35.0, PAD_THICKNESS, 12.0), _mat_apron)
-	_add_pad(Vector3(18.5, PAD_CENTER_Y, -4.0), Vector3(16.0, PAD_THICKNESS, 22.0), _mat_apron)
-	_add_pad(Vector3(1.0, PAD_CENTER_Y, 76.0), Vector3(11.0, PAD_THICKNESS, 88.0), _mat_berm)
+func _build_blended_ground_mesh() -> void:
+	var coords: Array[float] = [-140.0, -90.0, -56.0, -42.0, -34.0, -28.0, -22.0, -16.0, -10.0, -5.0, 0.0, 5.0, 10.0, 16.0, 22.0, 28.0, 34.0, 42.0, 56.0, 90.0, 140.0]
+	var n: int = coords.size()
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for iz: int in range(n - 1):
+		var z0: float = coords[iz]
+		var z1: float = coords[iz + 1]
+		for ix: int in range(n - 1):
+			var x0: float = coords[ix]
+			var x1: float = coords[ix + 1]
+			for vp: Vector2 in [Vector2(x0, z0), Vector2(x1, z0), Vector2(x1, z1), Vector2(x0, z0), Vector2(x1, z1), Vector2(x0, z1)]:
+				st.set_color(_sample_ground_color(vp.x, vp.y))
+				st.set_normal(Vector3.UP)
+				st.set_uv(Vector2(vp.x / TEX_TILE_DIRT_M, vp.y / TEX_TILE_DIRT_M))
+				st.add_vertex(Vector3(vp.x, 0.0, vp.y))
+	var ground_mi: MeshInstance3D = MeshInstance3D.new()
+	ground_mi.mesh = st.commit()
+	ground_mi.material_override = _mat_plain
+	ground_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ground_mi)
+	_add_collider_only(Vector3(0.0, -0.5, 0.0), Vector3(280.0, 1.0, 280.0), Vector3.ZERO)
 
-	# Level 2 painted markings (top y = 0.032, zero coplanar overlap with pads or ground).
+
+func _build_ground_and_markings() -> void:
+	# Zone 3 & 2 — Blended organic savanna plain + gravel/fence/road gradient (1 draw call, normal_enabled = false).
+	_build_blended_ground_mesh()
+
+	# Low weathered dirt shoulder lips tucked irregularly along fence edges (visual-only, zero shadow).
+	for lx: float in [-26.5, -18.0, -9.5, 9.5, 19.5, 27.5]:
+		_add_box_rot(Vector3(lx, 0.035, 31.8), Vector3(3.4, 0.12, 1.1), _mat_transition, Vector3(0.0, 0.14 if lx < 0.0 else -0.16, 0.0), false, false)
+	for lz: float in [-24.0, -10.5, 4.5, 18.0]:
+		_add_box_rot(Vector3(-29.2, 0.035, lz), Vector3(1.3, 0.12, 4.2), _mat_transition, Vector3(0.0, 0.08, 0.0), false, false)
+		_add_box_rot(Vector3(29.2, 0.035, lz), Vector3(1.3, 0.12, 4.2), _mat_transition, Vector3(0.0, -0.09, 0.0), false, false)
+
+	# Zone 1 — Inner Camp Apron concrete pads (top y = 0.018, non-overlapping X/Z regions).
+	_add_box(Vector3(-17.5, PAD_CENTER_Y, 1.5), Vector3(22.0, PAD_THICKNESS, 56.0), _mat_apron, false, false)
+	_add_box(Vector3(11.0, PAD_CENTER_Y, 25.5), Vector3(35.0, PAD_THICKNESS, 12.0), _mat_apron, false, false)
+	_add_box(Vector3(18.5, PAD_CENTER_Y, -4.0), Vector3(16.0, PAD_THICKNESS, 22.0), _mat_apron, false, false)
+
+	# Zone 1b — Slightly darker/dustier worn concrete under truck bays & south gate mouth (top y = 0.023).
+	_add_box(Vector3(-13.25, WORN_CENTER_Y, 25.5), Vector3(11.6, WORN_THICKNESS, 7.6), _mat_apron_worn, false, false)
+	_add_box(Vector3(1.0, WORN_CENTER_Y, 29.0), Vector3(8.6, WORN_THICKNESS, 5.2), _mat_apron_worn, false, false)
+
+	# Level 2 painted markings (top y = 0.036, strictly above pads and worn overlays).
 	for dist_z: float in [11.5, 1.5, -8.5, -18.5]:
 		_add_stripe(Vector3(-1.5, STRIPE_CENTER_Y, dist_z), Vector3(10.0, STRIPE_THICKNESS, 0.16), _mat_white)
 	# Helipad white border + H.
@@ -572,19 +742,20 @@ func _build_watchtower() -> void:
 
 
 func _build_plains_vegetation() -> void:
-	# 8 flat-topped acacia trees strictly outside fence (38–82 m), cast_shadow = OFF.
+	# 8 flat-topped acacia trees strictly outside fence (38–82 m), seated on rolling terrain height.
 	var trees: Array[Vector3] = [
 		Vector3(-44.0, 0.0, -28.0), Vector3(-52.0, 0.0, 8.0),
 		Vector3(-38.0, 0.0, 44.0), Vector3(42.0, 0.0, -22.0),
 		Vector3(56.0, 0.0, 14.0), Vector3(40.0, 0.0, 48.0),
 		Vector3(-18.0, 0.0, -52.0), Vector3(24.0, 0.0, -58.0),
 	]
-	for p: Vector3 in trees:
+	for p_raw: Vector3 in trees:
+		var p: Vector3 = Vector3(p_raw.x, _sample_hill_y(p_raw.x, p_raw.z), p_raw.z)
 		_add_box_rot(p + Vector3(0.18, 2.3, 0.0), Vector3(0.42, 4.8, 0.42), _mat_berm, Vector3(0.06, 0.0, -0.09), false, false)
 		_add_box(p + Vector3(0.35, 4.7, 0.15), Vector3(6.8, 0.65, 5.2), _mat_foliage, false, false)
 		_add_box(p + Vector3(-1.4, 5.25, -0.8), Vector3(4.2, 0.50, 3.4), _mat_foliage, false, false)
 
-	# 14 low dry scrub bush clusters outside fence (34–78 m), cast_shadow = OFF.
+	# 14 low dry scrub bush clusters outside fence (34–78 m), seated flush on rolling terrain height.
 	var shrubs: Array[Vector3] = [
 		Vector3(-36.0, 0.0, -14.0), Vector3(-42.0, 0.0, 24.0), Vector3(-28.0, 0.0, 42.0),
 		Vector3(-14.0, 0.0, 46.0), Vector3(14.0, 0.0, 44.0), Vector3(34.0, 0.0, 36.0),
@@ -593,10 +764,155 @@ func _build_plains_vegetation() -> void:
 		Vector3(58.0, 0.0, -36.0), Vector3(64.0, 0.0, 28.0),
 	]
 	for idx: int in range(shrubs.size()):
-		var p: Vector3 = shrubs[idx]
+		var p_raw: Vector3 = shrubs[idx]
+		var p: Vector3 = Vector3(p_raw.x, _sample_hill_y(p_raw.x, p_raw.z), p_raw.z)
 		var mat_b: StandardMaterial3D = _mat_foliage if (idx % 3 != 0) else _mat_berm
 		_add_box(p + Vector3(0.0, 0.42, 0.0), Vector3(1.8, 0.84, 1.5), mat_b, false, false)
 		_add_box(p + Vector3(0.85, 0.30, 0.45), Vector3(1.1, 0.60, 1.0), _mat_foliage, false, false)
+
+
+func _build_rock_mesh() -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	const SEGS: int = 7
+	var bot_c: Vector3 = Vector3(0.0, 0.0, 0.0)
+	var top_c: Vector3 = Vector3(0.08, 1.05, -0.05)
+	var lower: Array[Vector3] = []
+	var upper: Array[Vector3] = []
+	var radii_l: Array[float] = [1.02, 0.88, 1.12, 0.94, 1.08, 0.85, 0.98]
+	var radii_u: Array[float] = [0.72, 0.62, 0.78, 0.66, 0.74, 0.58, 0.68]
+	var heights_u: Array[float] = [0.72, 0.64, 0.84, 0.60, 0.78, 0.68, 0.74]
+	for i: int in range(SEGS):
+		var a: float = TAU * float(i) / float(SEGS)
+		var rl: float = radii_l[i]
+		var ru: float = radii_u[i]
+		lower.append(Vector3(cos(a) * rl, 0.0, sin(a) * rl))
+		upper.append(Vector3(cos(a + 0.22) * ru, heights_u[i], sin(a + 0.22) * ru))
+	for i: int in range(SEGS):
+		var j: int = (i + 1) % SEGS
+		_push_flat_tri(st, bot_c, lower[j], lower[i])
+		_push_flat_tri(st, lower[i], lower[j], upper[j])
+		_push_flat_tri(st, lower[i], upper[j], upper[i])
+		_push_flat_tri(st, upper[i], upper[j], top_c)
+	return st.commit()
+
+
+func _push_flat_tri(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3) -> void:
+	var n: Vector3 = (c - a).cross(b - a).normalized()
+	st.set_normal(n)
+	st.add_vertex(a)
+	st.set_normal(n)
+	st.add_vertex(b)
+	st.set_normal(n)
+	st.add_vertex(c)
+
+
+func _build_grass_mesh() -> ArrayMesh:
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var up_n: Vector3 = Vector3.UP
+	for k: int in range(3):
+		var ang: float = PI * float(k) / 3.0
+		var b: Basis = Basis(Vector3.UP, ang)
+		for blade: Array in [[-0.14, 0.36, -0.26, 0.08], [0.0, 0.48, 0.02, 0.09], [0.14, 0.34, 0.25, 0.075]]:
+			var bx: float = float(blade[0])
+			var h: float = float(blade[1])
+			var lean: float = float(blade[2])
+			var hw: float = float(blade[3])
+			var p0: Vector3 = b * Vector3(bx - hw, 0.0, 0.0)
+			var p1: Vector3 = b * Vector3(bx + hw, 0.0, 0.0)
+			var tip: Vector3 = b * Vector3(bx + lean, h, lean * 0.18)
+			st.set_normal(up_n)
+			st.add_vertex(p0)
+			st.set_normal(up_n)
+			st.add_vertex(p1)
+			st.set_normal(up_n)
+			st.add_vertex(tip)
+	return st.commit()
+
+
+func _add_rock(pos: Vector3, scale_v: Vector3, yaw: float, dark: bool, cast_shadow: bool) -> void:
+	var gy: float = _sample_hill_y(pos.x, pos.z)
+	var seated: Vector3 = Vector3(pos.x, gy - 0.10, pos.z)
+	var xf: Transform3D = Transform3D(Basis(Vector3.UP, yaw).scaled(scale_v), seated)
+	_queue_mesh(_rock_mesh, xf, _mat_rock_dark if dark else _mat_rock_light, cast_shadow)
+	# Collision rule: only boulders taller than 1.2 m receive a simple BoxShape3D collider.
+	if scale_v.y * 1.05 > 1.2:
+		var col_sz: Vector3 = Vector3(scale_v.x * 1.55, scale_v.y * 0.95, scale_v.z * 1.55)
+		_add_collider_only(Vector3(pos.x, gy + col_sz.y * 0.5, pos.z), col_sz, Vector3(0.0, yaw, 0.0))
+
+
+func _add_grass_tuft(pos: Vector3, sc: float, yaw: float) -> void:
+	var seated: Vector3 = Vector3(pos.x, _sample_hill_y(pos.x, pos.z), pos.z)
+	var xf: Transform3D = Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(sc, sc * 0.95, sc)), seated)
+	_queue_mesh(_grass_mesh, xf, _mat_grass, false)
+
+
+func _add_rock_cluster(center: Vector3, base_scale: float, count: int, seed_ang: float, with_grass: bool, allow_shadow: bool) -> void:
+	for i: int in range(count):
+		var a: float = seed_ang + float(i) * 2.15
+		var dist: float = 0.0 if i == 0 else (base_scale * (0.95 + float(i % 3) * 0.35))
+		var sc: float = base_scale * (1.0 if i == 0 else (0.48 + 0.22 * float((i + 1) % 3)))
+		var sv: Vector3 = Vector3(sc * (1.0 + 0.18 * sin(a)), sc * (0.58 + 0.20 * cos(a * 1.7)), sc * (0.92 + 0.15 * cos(a)))
+		var p: Vector3 = center + Vector3(cos(a) * dist, 0.0, sin(a) * dist)
+		_add_rock(p, sv, a * 0.7, (i % 2 == 1), allow_shadow and i == 0 and sv.y > 0.45)
+	if with_grass:
+		for g: int in range(2 + (count % 2)):
+			var ga: float = seed_ang + 0.9 + float(g) * 2.4
+			var gd: float = base_scale * (1.05 + 0.35 * float(g))
+			_add_grass_tuft(center + Vector3(cos(ga) * gd, 0.0, sin(ga) * gd), clampf(0.85 + base_scale * 0.22, 0.85, 1.45), ga)
+
+
+func _build_rocks_and_grass() -> void:
+	# South Gate & Sandbags (z = 29..33, x = -8..-4 and x = 5..10) + road rut edges.
+	_add_rock_cluster(Vector3(-7.4, 0.0, 31.7), 0.42, 4, 0.4, true, false)
+	_add_rock_cluster(Vector3(-4.4, 0.0, 32.3), 0.28, 3, 1.3, true, false)
+	_add_rock_cluster(Vector3(6.2, 0.0, 31.8), 0.44, 4, 2.2, true, false)
+	_add_rock_cluster(Vector3(9.4, 0.0, 32.1), 0.34, 3, 0.9, true, false)
+	_add_grass_tuft(Vector3(-4.2, 0.0, 35.4), 0.95, 0.3)
+	_add_grass_tuft(Vector3(6.0, 0.0, 36.2), 1.05, 1.7)
+	_add_grass_tuft(Vector3(-4.8, 0.0, 41.5), 1.0, 2.4)
+	_add_grass_tuft(Vector3(6.6, 0.0, 42.8), 1.1, 0.8)
+
+	# Fence Line Anchors (2-3 irregular clusters per side hugging perimeter posts).
+	var fence_clusters: Array[Array] = [
+		[Vector3(-31.2, 0.0, -21.0), 0.46, 3, 0.5],
+		[Vector3(-31.0, 0.0, -1.5), 0.38, 3, 1.9],
+		[Vector3(-31.3, 0.0, 19.5), 0.42, 3, 2.7],
+		[Vector3(31.1, 0.0, -22.5), 0.45, 3, 1.1],
+		[Vector3(31.4, 0.0, 2.0), 0.40, 3, 2.4],
+		[Vector3(31.0, 0.0, 20.5), 0.48, 3, 0.3],
+		[Vector3(-19.5, 0.0, -33.2), 0.50, 3, 0.8],
+		[Vector3(4.5, 0.0, -33.1), 0.42, 3, 2.1],
+		[Vector3(21.5, 0.0, -33.4), 0.48, 3, 1.4],
+		[Vector3(-22.0, 0.0, 33.2), 0.40, 3, 0.6],
+		[Vector3(18.5, 0.0, 33.1), 0.44, 3, 2.9],
+	]
+	for cfg: Array in fence_clusters:
+		_add_rock_cluster(cfg[0] as Vector3, float(cfg[1]), int(cfg[2]), float(cfg[3]), true, false)
+
+	# Outer flanks of the dirt bullet backstop berm (sightlines kept clean).
+	_add_rock_cluster(Vector3(-16.5, 0.0, -29.6), 0.46, 3, 0.2, true, false)
+	_add_rock_cluster(Vector3(8.6, 0.0, -29.4), 0.52, 3, 1.6, true, false)
+	for gx: float in [-13.0, -6.5, 1.5, 6.2]:
+		_add_grass_tuft(Vector3(gx, 0.0, -31.1), 1.05, gx * 0.4)
+
+	# Ridge / Hill Base boulder clusters + rocky bluff outcrop behind camp ops (-Z/-X).
+	var ridge_clusters: Array[Array] = [
+		[Vector3(-36.0, 0.0, -56.0), 2.55, 4, 0.3],
+		[Vector3(-22.0, 0.0, -60.0), 2.85, 5, 1.1],
+		[Vector3(-8.0, 0.0, -64.0), 2.40, 4, 2.2],
+		[Vector3(-28.0, 0.0, -62.0), 2.10, 4, 0.7],
+		[Vector3(-4.0, 0.0, -72.0), 2.45, 5, 1.9],
+		[Vector3(26.0, 0.0, -66.0), 1.95, 4, 2.6],
+		[Vector3(62.0, 0.0, -24.0), 2.25, 4, 0.4],
+		[Vector3(74.0, 0.0, 8.0), 2.05, 4, 1.5],
+		[Vector3(58.0, 0.0, 42.0), 1.85, 3, 2.8],
+		[Vector3(-64.0, 0.0, -20.0), 2.15, 4, 1.2],
+		[Vector3(-56.0, 0.0, 34.0), 1.90, 3, 0.9],
+	]
+	for rcfg: Array in ridge_clusters:
+		_add_rock_cluster(rcfg[0] as Vector3, float(rcfg[1]), int(rcfg[2]), float(rcfg[3]), true, false)
 
 
 func _build_range_tracks() -> void:
@@ -617,15 +933,19 @@ func _build_range_targets() -> void:
 		add_child(target)
 
 	var movers: Array[Array] = [
-		[Vector3(-4.0, 0.0, 4.5), 2.0, 1.1, 0.0],
-		[Vector3(-2.5, 0.0, -5.5), 3.2, 1.45, 1.1],
-		[Vector3(-7.5, 0.0, -17.5), 3.0, 1.75, 2.2],
+		[Vector3(-4.0, 0.0, 4.5), 2.0, 1.1, 0.0, false],
+		[Vector3(-2.5, 0.0, -5.5), 3.2, 1.45, 1.1, false],
+		[Vector3(-7.5, 0.0, -17.5), 3.0, 1.75, 2.2, true],
 	]
 	for cfg: Array in movers:
 		var mover: Node3D = RangeTargetScript.new()
 		mover.position = cfg[0] as Vector3
 		add_child(mover)
 		mover.call("configure_motion", Vector3.RIGHT, float(cfg[1]), float(cfg[2]), float(cfg[3]))
+		if bool(cfg[4]):
+			mover.call("configure_absorber", true, 100.0, 0.14)
+			mover.connect("absorption_changed", Callable(self, "_on_target_absorption_changed"))
+			mover.connect("bullseye_hit", Callable(self, "_on_target_bullseye_hit"))
 
 
 func _build_fx_pools() -> void:
@@ -724,7 +1044,7 @@ func _queue_box(center: Vector3, size: Vector3, rot: Vector3, mat: StandardMater
 	var st: SurfaceTool = _get_batch_st(mat, cast_shadow)
 	var rot_basis: Basis = Basis.from_euler(rot)
 	var abs_size: Vector3 = size.abs()
-	var tile_m: float = TEX_TILE_DIRT_M if (mat == _mat_plain or mat == _mat_berm) else TEX_TILE_M
+	var tile_m: float = TEX_TILE_DIRT_M if (mat == _mat_plain or mat == _mat_berm or mat == _mat_transition) else TEX_TILE_M
 	var tri_count: int = _box_indices.size() if _box_indices.size() > 0 else _box_verts.size()
 	for k: int in range(tri_count):
 		var vi: int = _box_indices[k] if _box_indices.size() > 0 else k
@@ -1022,6 +1342,16 @@ func _on_hit_confirmed(is_headshot: bool, is_kill: bool) -> void:
 	if is_kill:
 		_kills += 1
 		_refresh_weapon_label()
+
+
+func _on_target_absorption_changed(_current: float, _max_value: float, discharged: bool) -> void:
+	if discharged and _touch_ui != null:
+		_touch_ui.call("set_hit_marker", true, true)
+
+
+func _on_target_bullseye_hit(is_dead_center: bool, _absorbed_amount: float) -> void:
+	if is_dead_center and _touch_ui != null:
+		_touch_ui.call("set_hit_marker", true, false)
 
 
 func _on_cycle_shadows() -> void:
