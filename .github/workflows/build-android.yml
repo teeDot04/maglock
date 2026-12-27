@@ -135,8 +135,8 @@ jobs:
           # in-app updates share a stable certificate and install in-place.
           # If all three secrets are unset, fall back to an ephemeral debug keystore.
           # If only some secrets are set, fail so misconfiguration is not hidden.
-          # Non-main builds (PRs / manual dispatches) always use an ephemeral debug key.
-          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
+          # Non-main builds and PRs always use an ephemeral debug key.
+          if { [ "${GITHUB_EVENT_NAME}" = "push" ] || [ "${GITHUB_EVENT_NAME}" = "workflow_dispatch" ]; } && [ "${GITHUB_REF}" = "refs/heads/main" ]; then
             HAS_B64=0; HAS_PASS=0; HAS_ALIAS=0
             [ -n "${ANDROID_KEYSTORE_BASE64}" ] && HAS_B64=1
             [ -n "${ANDROID_KEYSTORE_PASSWORD}" ] && HAS_PASS=1
