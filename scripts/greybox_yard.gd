@@ -12,9 +12,19 @@ var _mat_slide: StandardMaterial3D
 var _mat_ramp: StandardMaterial3D
 var _mat_marker: StandardMaterial3D
 
+var _env: Environment
+var _sun: DirectionalLight3D
 var _player: CharacterBody3D
 var _hud_stats: Label
 var _hud_weapon: Label
+var _btn_shd: Button
+var _btn_res: Button
+var _btn_sky: Button
+var _btn_aa: Button
+var _shd_mode: int = 0
+var _res_mode: int = 0
+var _sky_on: bool = true
+var _aa_on: bool = false
 var _update_btn: Button
 var _update_url: String = ""
 var _update_checker: Node
@@ -23,6 +33,7 @@ var _stance_label: String = "IDLE"
 
 
 func _ready() -> void:
+	RenderingServer.directional_shadow_atlas_set_size(1024, true)
 	_init_materials()
 	_build_lighting_and_sky()
 	_build_greybox_geometry()
@@ -67,26 +78,27 @@ func _build_lighting_and_sky() -> void:
 	var sky: Sky = Sky.new()
 	sky.sky_material = sky_mat
 
-	var env: Environment = Environment.new()
-	env.background_mode = Environment.BG_SKY
-	env.sky = sky
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.55
-	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	_env = Environment.new()
+	_env.background_mode = Environment.BG_SKY
+	_env.background_color = Color(0.46, 0.56, 0.66)
+	_env.sky = sky
+	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	_env.ambient_light_energy = 0.85
+	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
 
 	var world_env: WorldEnvironment = WorldEnvironment.new()
-	world_env.environment = env
+	world_env.environment = _env
 	add_child(world_env)
 
 	# Single PSSM 2-split directional sun tuned for Mobile Vulkan 1.1 budgets.
-	var sun: DirectionalLight3D = DirectionalLight3D.new()
-	sun.light_color = Color(1.0, 0.92, 0.82)
-	sun.light_energy = 1.65
-	sun.rotation_degrees = Vector3(-42.0, -35.0, 0.0)
-	sun.shadow_enabled = true
-	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	sun.directional_shadow_max_distance = 55.0
-	add_child(sun)
+	_sun = DirectionalLight3D.new()
+	_sun.light_color = Color(1.0, 0.92, 0.82)
+	_sun.light_energy = 1.65
+	_sun.rotation_degrees = Vector3(-42.0, -35.0, 0.0)
+	_sun.shadow_enabled = true
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	_sun.directional_shadow_max_distance = 55.0
+	add_child(_sun)
 
 
 func _build_greybox_geometry() -> void:
@@ -108,14 +120,14 @@ func _build_greybox_geometry() -> void:
 	_add_box(Vector3(7.5, 1.20, 2.0), Vector3(3.2, 2.40, 0.80), _mat_wall)
 
 	# --- Lane 2 (West): Knee-slide low beams & crouch tunnel (1.28m clearance) ---
-	# Pair 1: single slide barrier bar.
+	# Pair 1: single slide barrier bar (slightly wider than piers to prevent Z-fighting).
 	_add_box(Vector3(-12.5, 1.20, 8.0), Vector3(0.6, 2.40, 0.6), _mat_wall)
 	_add_box(Vector3(-7.5, 1.20, 8.0), Vector3(0.6, 2.40, 0.6), _mat_wall)
-	_add_box(Vector3(-10.0, 1.78, 8.0), Vector3(5.6, 1.00, 0.90), _mat_slide)
-	# Pair 2: longer low tunnel (tests overhead clearance blocking stand-up mid-slide).
+	_add_box(Vector3(-10.0, 1.78, 8.0), Vector3(5.66, 1.00, 0.90), _mat_slide)
+	# Pair 2: longer low tunnel (slightly proud on X/Z to prevent Z-fighting).
 	_add_box(Vector3(-12.5, 1.20, -2.5), Vector3(0.6, 2.40, 5.5), _mat_wall)
 	_add_box(Vector3(-7.5, 1.20, -2.5), Vector3(0.6, 2.40, 5.5), _mat_wall)
-	_add_box(Vector3(-10.0, 1.66, -2.5), Vector3(5.6, 0.76, 5.5), _mat_slide)
+	_add_box(Vector3(-10.0, 1.66, -2.5), Vector3(5.66, 0.76, 5.56), _mat_slide)
 
 	# --- Lane 3 (East): Ramp + elevated deck (2.4m high) + jump-down cover ---
 	_add_ramp(12.0, 9.0, 1.0, 2.40, 3.6, 0.30, _mat_ramp)
@@ -214,13 +226,15 @@ func _spawn_player_and_controls() -> void:
 	touch_ui.connect("move_updated", Callable(_player, "set_touch_move"))
 	touch_ui.connect("look_dragged", Callable(_player, "add_touch_look"))
 	touch_ui.connect("fire_changed", Callable(_player, "set_touch_firing"))
+	touch_ui.connect("hip_fire_changed", Callable(_player, "set_touch_hip_firing"))
 	touch_ui.connect("jump_pressed", Callable(_player, "trigger_jump_or_mantle"))
 	touch_ui.connect("crouch_pressed", Callable(_player, "trigger_crouch_or_slide"))
+	touch_ui.connect("prone_pressed", Callable(_player, "trigger_prone_or_dive"))
 	touch_ui.connect("ads_toggled", Callable(_player, "toggle_ads"))
 	touch_ui.connect("reload_pressed", Callable(_player, "trigger_reload"))
 
 	_player.connect("weapon_state_changed", Callable(touch_ui, "set_weapon_visuals"))
-	_player.connect("stance_changed", Callable(touch_ui, "set_stance"))
+	_player.connect("stance_changed", Callable(touch_ui, "set_stance_visual"))
 	_player.connect("reticle_updated", Callable(touch_ui, "set_reticle_state"))
 	_player.connect("stance_changed", Callable(self, "_on_stance_changed"))
 	_player.connect("weapon_state_changed", Callable(self, "_on_weapon_state_changed"))
@@ -231,15 +245,37 @@ func _build_hud() -> void:
 	hud_layer.layer = 20
 	add_child(hud_layer)
 
-	# Top-left FPS / frame time / speed / stance telemetry.
+	# Top-left FPS / frame time / CPU / refresh rate / speed / stance telemetry.
 	_hud_stats = Label.new()
-	_hud_stats.position = Vector2(18.0, 12.0)
-	_hud_stats.add_theme_font_size_override("font_size", 14)
+	_hud_stats.position = Vector2(18.0, 10.0)
+	_hud_stats.add_theme_font_size_override("font_size", 13)
 	_hud_stats.add_theme_color_override("font_color", Color(0.95, 0.96, 0.94))
 	_hud_stats.add_theme_color_override("font_shadow_color", Color(0.0, 0.0, 0.0, 0.8))
 	_hud_stats.add_theme_constant_override("shadow_offset_x", 1)
 	_hud_stats.add_theme_constant_override("shadow_offset_y", 1)
 	hud_layer.add_child(_hud_stats)
+
+	# Compact 4-button GPU profiler toggle row under _hud_stats (inside TOP_HUD_GUARD_Y = 96.0).
+	var dbg_row: HBoxContainer = HBoxContainer.new()
+	dbg_row.position = Vector2(18.0, 38.0)
+	dbg_row.add_theme_constant_override("separation", 6)
+	hud_layer.add_child(dbg_row)
+
+	_btn_shd = _make_profiler_btn("SHD: 2S")
+	_btn_shd.pressed.connect(_on_cycle_shadows)
+	dbg_row.add_child(_btn_shd)
+
+	_btn_res = _make_profiler_btn("RES: 1.0")
+	_btn_res.pressed.connect(_on_cycle_res)
+	dbg_row.add_child(_btn_res)
+
+	_btn_sky = _make_profiler_btn("SKY: ON")
+	_btn_sky.pressed.connect(_on_toggle_sky)
+	dbg_row.add_child(_btn_sky)
+
+	_btn_aa = _make_profiler_btn("AA: OFF")
+	_btn_aa.pressed.connect(_on_toggle_aa)
+	dbg_row.add_child(_btn_aa)
 
 	# Top-right stubbed weapon readout.
 	_hud_weapon = Label.new()
@@ -308,11 +344,70 @@ func _on_weapon_state_changed(mag: int, reserve: int, reloading: bool, ads_activ
 	_hud_weapon.text = "STUB  %02d / %03d%s" % [mag, reserve, suffix]
 
 
+func _make_profiler_btn(label_text: String) -> Button:
+	var btn: Button = Button.new()
+	btn.text = label_text
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.custom_minimum_size = Vector2(68.0, 32.0)
+	btn.add_theme_font_size_override("font_size", 11)
+	return btn
+
+
+func _on_cycle_shadows() -> void:
+	_shd_mode = (_shd_mode + 1) % 3
+	if _sun == null:
+		return
+	match _shd_mode:
+		0:
+			_sun.shadow_enabled = true
+			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+			_btn_shd.text = "SHD: 2S"
+		1:
+			_sun.shadow_enabled = true
+			_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+			_btn_shd.text = "SHD: ORT"
+		_:
+			_sun.shadow_enabled = false
+			_btn_shd.text = "SHD: OFF"
+
+
+func _on_cycle_res() -> void:
+	_res_mode = (_res_mode + 1) % 3
+	var vp: Viewport = get_viewport()
+	match _res_mode:
+		0:
+			vp.scaling_3d_scale = 1.0
+			_btn_res.text = "RES: 1.0"
+		1:
+			vp.scaling_3d_scale = 0.85
+			_btn_res.text = "RES: .85"
+		_:
+			vp.scaling_3d_scale = 0.75
+			_btn_res.text = "RES: .75"
+
+
+func _on_toggle_sky() -> void:
+	_sky_on = not _sky_on
+	if _env == null:
+		return
+	_env.background_mode = Environment.BG_SKY if _sky_on else Environment.BG_COLOR
+	_btn_sky.text = "SKY: ON" if _sky_on else "SKY: FLAT"
+
+
+func _on_toggle_aa() -> void:
+	_aa_on = not _aa_on
+	get_viewport().msaa_3d = Viewport.MSAA_2X if _aa_on else Viewport.MSAA_DISABLED
+	_btn_aa.text = "AA: 2X" if _aa_on else "AA: OFF"
+
+
 func _refresh_stats_label() -> void:
 	if _hud_stats == null or _player == null:
 		return
 	var fps: int = roundi(Engine.get_frames_per_second())
 	var ms: float = (1000.0 / float(fps)) if fps > 0 else 0.0
+	var cpu_ms: float = Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+	var hz: float = DisplayServer.screen_get_refresh_rate()
+	var hz_str: String = ("%dHz" % roundi(hz)) if hz > 0.0 else "?Hz"
 	var vel: Vector3 = _player.velocity
 	var spd: float = Vector2(vel.x, vel.z).length()
-	_hud_stats.text = "%d FPS (%.1f ms)  |  %s  %.1f m/s" % [fps, ms, _stance_label, spd]
+	_hud_stats.text = "%d FPS (%.1f ms) | CPU %.1f ms | %s | %s %.1f m/s" % [fps, ms, cpu_ms, hz_str, _stance_label, spd]

@@ -1,6 +1,6 @@
 extends CharacterBody3D
 
-# Emitted whenever movement stance changes ("IDLE", "WALK", "SPRINT", "CROUCH", "SLIDE", "AIR", "MANTLE").
+# Emitted whenever movement stance changes ("IDLE", "WALK", "SPRINT", "CROUCH", "SLIDE", "PRONE", "DIVE", "AIR", "MANTLE").
 signal stance_changed(stance_label: String)
 # Emitted whenever stubbed weapon ammo/reload/ADS state changes.
 signal weapon_state_changed(mag: int, reserve: int, reloading: bool, ads_active: bool)
@@ -15,6 +15,11 @@ signal reticle_updated(bloom: float, ads_active: bool)
 @export var slide_end_speed: float = 3.0
 @export var slide_duration: float = 0.60
 @export var slide_cooldown: float = 0.25
+@export var prone_speed: float = 1.55
+@export var dive_speed: float = 8.8
+@export var dive_jump_velocity: float = 3.8
+@export var dive_cooldown: float = 0.45
+@export var dive_recover_duration: float = 0.28
 @export var ground_accel: float = 16.0
 @export var ground_friction: float = 14.0
 @export var air_accel: float = 4.2
@@ -22,13 +27,18 @@ signal reticle_updated(bloom: float, ads_active: bool)
 @export var gravity: float = 19.6
 
 # Capsule & camera heights (capsule bottom sits at local y = 0.0 for clean ledge math).
+# PRONE_HEIGHT must stay >= 2 * CAPSULE_RADIUS (0.76) so CapsuleShape3D stays valid.
 const CAPSULE_RADIUS: float = 0.38
 const STAND_HEIGHT: float = 1.80
 const CROUCH_HEIGHT: float = 1.05
 const SLIDE_HEIGHT: float = 0.92
+const PRONE_HEIGHT: float = 0.78
 const STAND_EYE_Y: float = 1.62
 const CROUCH_EYE_Y: float = 0.96
 const SLIDE_EYE_Y: float = 0.72
+const DIVE_EYE_Y: float = 0.56
+const PRONE_EYE_Y: float = 0.45
+const DIVE_MAX_DURATION: float = 0.75
 
 # Auto-mantle probe dimensions (feet-relative).
 const MANTLE_MIN_HEIGHT: float = 0.45
@@ -66,6 +76,7 @@ var _touch_move: Vector2 = Vector2.ZERO
 var _touch_sprint: bool = false
 var _touch_look_queue: Vector2 = Vector2.ZERO
 var _touch_firing: bool = false
+var _touch_hip_firing: bool = false
 var _touch_ads: bool = false
 var _desktop_firing: bool = false
 var _desktop_ads: bool = false
@@ -76,6 +87,14 @@ var _yaw: float = 0.0
 var _pitch: float = 0.0
 var _is_crouching: bool = false
 var _is_sliding: bool = false
+var _is_prone: bool = false
+var _is_diving: bool = false
+var _dive_left_ground: bool = false
+var _dive_timer: float = 0.0
+var _dive_cd_timer: float = 0.0
+var _dive_recover_timer: float = 0.0
+var _dive_dir: Vector3 = Vector3.FORWARD
+var _dive_pitch_offset: float = 0.0
 var _slide_timer: float = 0.0
 var _slide_cd_timer: float = 0.0
 var _slide_dir: Vector3 = Vector3.FORWARD
@@ -102,6 +121,8 @@ var _muzzle_timer: float = 0.0
 var _ads_blend: float = 0.0
 var _bob_phase: float = 0.0
 var _bloom: float = 0.0
+var _last_emitted_bloom: float = -1.0
+var _last_emitted_ads: bool = false
 
 
 func _ready() -> void:
@@ -207,21 +228,38 @@ func set_touch_firing(is_firing: bool) -> void:
 	_touch_firing = is_firing
 
 
+func set_touch_hip_firing(is_firing: bool) -> void:
+	if _touch_hip_firing == is_firing:
+		return
+	_touch_hip_firing = is_firing
+	_emit_weapon_state()
+
+
 func trigger_jump_or_mantle() -> void:
-	if _is_mantling:
+	if _is_mantling or _is_diving:
+		return
+	if _is_prone:
+		if _dive_recover_timer > 0.0:
+			return
+		if _has_clearance(STAND_HEIGHT):
+			_is_prone = false
+			_is_crouching = false
+		elif _has_clearance(CROUCH_HEIGHT):
+			_is_prone = false
+			_is_crouching = true
 		return
 	# Standing up from crouch/slide takes priority only if blocked from mantling.
 	if _try_start_mantle():
 		return
 	if _is_sliding:
-		if _has_stand_clearance():
+		if _has_clearance(STAND_HEIGHT):
 			_is_sliding = false
 			_is_crouching = false
 			if is_on_floor():
 				velocity.y = jump_velocity
 		return
 	if _is_crouching:
-		if _has_stand_clearance():
+		if _has_clearance(STAND_HEIGHT):
 			_is_crouching = false
 		return
 	if is_on_floor():
@@ -229,7 +267,14 @@ func trigger_jump_or_mantle() -> void:
 
 
 func trigger_crouch_or_slide() -> void:
-	if _is_mantling:
+	if _is_mantling or _is_diving:
+		return
+	if _is_prone:
+		if _dive_recover_timer > 0.0:
+			return
+		if _has_clearance(CROUCH_HEIGHT):
+			_is_prone = false
+			_is_crouching = true
 		return
 	var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
 	var want_forward: bool = _get_move_input().y < -0.45
@@ -241,10 +286,33 @@ func trigger_crouch_or_slide() -> void:
 		_is_crouching = true
 		return
 	if _is_crouching:
-		if _has_stand_clearance():
+		if _has_clearance(STAND_HEIGHT):
 			_is_crouching = false
 	else:
 		_is_crouching = true
+
+
+func trigger_prone_or_dive() -> void:
+	if _is_mantling or _is_diving:
+		return
+	var horiz_speed: float = Vector2(velocity.x, velocity.z).length()
+	var want_forward: bool = _get_move_input().y < -0.45
+	if not _is_prone and is_on_floor() and _dive_cd_timer <= 0.0 and _is_sprinting_intent() and want_forward and horiz_speed > walk_speed * 1.05:
+		_start_dive()
+		return
+	if _is_prone:
+		if _dive_recover_timer > 0.0:
+			return
+		if _has_clearance(STAND_HEIGHT):
+			_is_prone = false
+			_is_crouching = false
+		elif _has_clearance(CROUCH_HEIGHT):
+			_is_prone = false
+			_is_crouching = true
+		return
+	_is_sliding = false
+	_is_crouching = false
+	_is_prone = true
 
 
 func toggle_ads() -> void:
@@ -253,7 +321,7 @@ func toggle_ads() -> void:
 
 
 func trigger_reload() -> void:
-	if _is_reloading or _ammo_mag >= MAG_CAPACITY or _ammo_reserve <= 0:
+	if _is_reloading or _is_diving or _ammo_mag >= MAG_CAPACITY or _ammo_reserve <= 0:
 		return
 	_is_reloading = true
 	_reload_timer = RELOAD_DURATION
@@ -288,6 +356,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					trigger_jump_or_mantle()
 				KEY_C:
 					trigger_crouch_or_slide()
+				KEY_Z:
+					trigger_prone_or_dive()
 				KEY_R:
 					trigger_reload()
 				KEY_ESCAPE:
@@ -298,6 +368,10 @@ func _physics_process(delta: float) -> void:
 	_consume_touch_look()
 	if _slide_cd_timer > 0.0:
 		_slide_cd_timer = maxf(0.0, _slide_cd_timer - delta)
+	if _dive_cd_timer > 0.0:
+		_dive_cd_timer = maxf(0.0, _dive_cd_timer - delta)
+	if _dive_recover_timer > 0.0:
+		_dive_recover_timer = maxf(0.0, _dive_recover_timer - delta)
 	if _is_mantling:
 		_update_mantle(delta)
 	else:
@@ -344,16 +418,17 @@ func _get_move_input() -> Vector2:
 
 func _is_sprinting_intent() -> bool:
 	var desktop_shift: bool = _desktop_enabled and Input.is_physical_key_pressed(KEY_SHIFT)
-	return (_touch_sprint or desktop_shift) and not _is_ads_active() and not _is_reloading
+	return (_touch_sprint or desktop_shift) and not _is_ads_active() and not _is_reloading and not _is_prone and not _is_diving
 
 
 func _is_ads_active() -> bool:
-	return (_touch_ads or _desktop_ads) and not _is_reloading and not _is_mantling
+	return (_touch_ads or _desktop_ads) and not _touch_hip_firing and not _is_reloading and not _is_mantling and not _is_diving
 
 
 func _start_slide() -> void:
 	_is_sliding = true
 	_is_crouching = true
+	_is_prone = false
 	_slide_timer = slide_duration
 	_slide_cd_timer = slide_cooldown
 	var forward: Vector3 = -global_transform.basis.z
@@ -365,6 +440,29 @@ func _start_slide() -> void:
 	velocity.z = _slide_dir.z * slide_start_speed
 
 
+func _start_dive() -> void:
+	_is_sliding = false
+	_is_crouching = false
+	_is_prone = true
+	_is_diving = true
+	_dive_left_ground = false
+	_dive_timer = 0.0
+	_dive_cd_timer = dive_cooldown
+	_dive_recover_timer = 0.0
+	_touch_ads = false
+	_desktop_ads = false
+	_is_reloading = false
+	var forward: Vector3 = -global_transform.basis.z
+	forward.y = 0.0
+	if forward.length_squared() < 0.001:
+		forward = Vector3.FORWARD
+	_dive_dir = forward.normalized()
+	velocity.x = _dive_dir.x * dive_speed
+	velocity.z = _dive_dir.z * dive_speed
+	velocity.y = dive_jump_velocity
+	_emit_weapon_state()
+
+
 func _update_locomotion(delta: float) -> void:
 	var move_in: Vector2 = _get_move_input()
 	var wish_dir: Vector3 = (global_transform.basis * Vector3(move_in.x, 0.0, move_in.y))
@@ -372,8 +470,8 @@ func _update_locomotion(delta: float) -> void:
 	if wish_dir.length_squared() > 0.001:
 		wish_dir = wish_dir.normalized()
 
-	# Auto-mantle when pressing forward into a climbable ledge while airborne.
-	if not is_on_floor() and move_in.y < -0.5 and velocity.y > -5.0:
+	# Auto-mantle when pressing forward into a climbable ledge while airborne (disabled while diving/prone).
+	if not is_on_floor() and not _is_diving and not _is_prone and move_in.y < -0.5 and velocity.y > -5.0:
 		if _try_start_mantle():
 			return
 
@@ -383,7 +481,13 @@ func _update_locomotion(delta: float) -> void:
 	elif velocity.y < 0.0:
 		velocity.y = 0.0
 
-	if _is_sliding:
+	if _is_diving:
+		_dive_timer += delta
+		if not is_on_floor():
+			_dive_left_ground = true
+		velocity.x = _dive_dir.x * dive_speed
+		velocity.z = _dive_dir.z * dive_speed
+	elif _is_sliding:
 		_slide_timer -= delta
 		var t: float = clampf(1.0 - (_slide_timer / slide_duration), 0.0, 1.0)
 		var slide_spd: float = lerpf(slide_start_speed, slide_end_speed, t * t)
@@ -394,11 +498,17 @@ func _update_locomotion(delta: float) -> void:
 		velocity.z = slide_vel.z
 		if _slide_timer <= 0.0 or not is_on_floor():
 			_is_sliding = false
-			if _has_stand_clearance() and _is_sprinting_intent():
+			if _has_clearance(STAND_HEIGHT) and _is_sprinting_intent():
 				_is_crouching = false
 	else:
 		var target_speed: float = walk_speed
-		if _is_crouching:
+		var rate: float = air_accel if not is_on_floor() else (ground_accel if move_in.length() > 0.05 else ground_friction)
+		if _dive_recover_timer > 0.0:
+			target_speed = 0.0
+			rate = ground_friction * 0.75
+		elif _is_prone:
+			target_speed = prone_speed
+		elif _is_crouching:
 			target_speed = crouch_speed
 		elif _is_sprinting_intent() and move_in.y < -0.35:
 			target_speed = sprint_speed
@@ -406,12 +516,16 @@ func _update_locomotion(delta: float) -> void:
 			target_speed *= 0.68
 		var horiz: Vector3 = Vector3(velocity.x, 0.0, velocity.z)
 		var target_vel: Vector3 = wish_dir * target_speed * move_in.length()
-		var rate: float = air_accel if not is_on_floor() else (ground_accel if move_in.length() > 0.05 else ground_friction)
 		horiz = horiz.lerp(target_vel, clampf(rate * delta, 0.0, 1.0))
 		velocity.x = horiz.x
 		velocity.z = horiz.z
 
 	move_and_slide()
+
+	# Exit dive cleanly on touchdown after leaving the ground, or after safety timeout.
+	if _is_diving and ((_dive_left_ground and is_on_floor()) or _dive_timer >= DIVE_MAX_DURATION):
+		_is_diving = false
+		_dive_recover_timer = dive_recover_duration
 
 
 # Three-ray + headroom ledge probe:
@@ -502,36 +616,38 @@ func _update_mantle(delta: float) -> void:
 		velocity = Vector3.ZERO
 
 
-func _has_stand_clearance() -> bool:
+func _has_clearance(target_height: float) -> bool:
 	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
 	var exclude: Array[RID] = [get_rid()]
-	var from: Vector3 = global_position + Vector3(0.0, CROUCH_HEIGHT * 0.75, 0.0)
-	var to: Vector3 = global_position + Vector3(0.0, STAND_HEIGHT + 0.04, 0.0)
+	var from: Vector3 = global_position + Vector3(0.0, PRONE_HEIGHT * 0.65, 0.0)
+	var to: Vector3 = global_position + Vector3(0.0, target_height + 0.04, 0.0)
 	var q: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(from, to, WORLD_COLLISION_MASK, exclude)
 	return space.intersect_ray(q).is_empty()
 
 
 func _update_capsule_and_camera(delta: float) -> void:
-	var target_h: float = SLIDE_HEIGHT if _is_sliding else (CROUCH_HEIGHT if _is_crouching else STAND_HEIGHT)
-	var target_eye: float = SLIDE_EYE_Y if _is_sliding else (CROUCH_EYE_Y if _is_crouching else STAND_EYE_Y)
+	var target_h: float = PRONE_HEIGHT if (_is_diving or _is_prone) else (SLIDE_HEIGHT if _is_sliding else (CROUCH_HEIGHT if _is_crouching else STAND_HEIGHT))
+	var target_eye: float = DIVE_EYE_Y if _is_diving else (PRONE_EYE_Y if _is_prone else (SLIDE_EYE_Y if _is_sliding else (CROUCH_EYE_Y if _is_crouching else STAND_EYE_Y)))
 	_current_height = lerpf(_current_height, target_h, clampf(14.0 * delta, 0.0, 1.0))
 	_current_eye_y = lerpf(_current_eye_y, target_eye, clampf(14.0 * delta, 0.0, 1.0))
 	_capsule.height = _current_height
 	_collider.position.y = _current_height * 0.5
 	_head.position.y = _current_eye_y
 
-	# Smooth recoil decay and camera tilt during tactical knee-slide.
+	# Smooth recoil decay and subtle pitch/roll tilt during slide or dolphin dive.
 	_recoil_pitch = lerpf(_recoil_pitch, 0.0, clampf(12.0 * delta, 0.0, 1.0))
-	var target_roll: float = deg_to_rad(-4.5) if _is_sliding else 0.0
-	_camera.rotation.x = clampf(_pitch + _recoil_pitch, -MAX_PITCH_RAD, MAX_PITCH_RAD)
+	var target_dive_pitch: float = -0.12 if _is_diving else 0.0
+	_dive_pitch_offset = lerpf(_dive_pitch_offset, target_dive_pitch, clampf(12.0 * delta, 0.0, 1.0))
+	var target_roll: float = deg_to_rad(-4.5) if _is_sliding else (deg_to_rad(3.5) if _is_diving else 0.0)
+	_camera.rotation.x = clampf(_pitch + _recoil_pitch + _dive_pitch_offset, -MAX_PITCH_RAD, MAX_PITCH_RAD)
 	_camera.rotation.z = lerpf(_camera.rotation.z, target_roll, clampf(10.0 * delta, 0.0, 1.0))
 
-	# FOV blend (ADS zooms in; sprint widens slightly).
+	# FOV blend (ADS zooms in; sprint/slide/dive widen slightly).
 	var ads_target: float = 1.0 if _is_ads_active() else 0.0
 	_ads_blend = lerpf(_ads_blend, ads_target, clampf(14.0 * delta, 0.0, 1.0))
 	var horiz_spd: float = Vector2(velocity.x, velocity.z).length()
 	var sprinting_fast: bool = is_on_floor() and _is_sprinting_intent() and horiz_spd > walk_speed + 0.8
-	var base_fov: float = SPRINT_FOV if (sprinting_fast or _is_sliding) else BASE_FOV
+	var base_fov: float = SPRINT_FOV if (sprinting_fast or _is_sliding or _is_diving) else BASE_FOV
 	_camera.fov = lerpf(base_fov, ADS_FOV, _ads_blend)
 
 
@@ -553,7 +669,7 @@ func _update_weapon_stub(delta: float) -> void:
 			_emit_weapon_state()
 
 	# Stubbed dry-fire loop (recoil kick + flash + reticle bloom).
-	var firing_now: bool = _touch_firing or _desktop_firing
+	var firing_now: bool = _touch_firing or _touch_hip_firing or _desktop_firing
 	if firing_now and not _is_reloading and not _is_mantling and _fire_cd <= 0.0:
 		if _ammo_mag > 0:
 			_ammo_mag -= 1
@@ -568,14 +684,18 @@ func _update_weapon_stub(delta: float) -> void:
 
 	_kick_back = lerpf(_kick_back, 0.0, clampf(16.0 * delta, 0.0, 1.0))
 
-	# Reticle bloom reflects movement speed + firing kick.
+	# Reticle bloom reflects movement speed + firing kick; emit only when visibly changed.
 	var horiz_spd: float = Vector2(velocity.x, velocity.z).length()
 	var move_bloom: float = clampf(horiz_spd / sprint_speed, 0.0, 1.0) * (0.20 if _is_ads_active() else 0.55)
 	_bloom = lerpf(_bloom, move_bloom, clampf(8.0 * delta, 0.0, 1.0))
-	reticle_updated.emit(_bloom, _ads_blend > 0.55)
+	var ads_now: bool = _ads_blend > 0.55
+	if absf(_bloom - _last_emitted_bloom) > 0.005 or ads_now != _last_emitted_ads:
+		_last_emitted_bloom = _bloom
+		_last_emitted_ads = ads_now
+		reticle_updated.emit(_bloom, ads_now)
 
 	# Simple viewmodel bob + ADS centering + reload dip.
-	if is_on_floor() and horiz_spd > 0.5 and not _is_sliding:
+	if is_on_floor() and horiz_spd > 0.5 and not _is_sliding and not _is_diving:
 		_bob_phase += delta * (11.0 if horiz_spd > walk_speed + 0.5 else 7.5)
 	else:
 		_bob_phase = lerpf(_bob_phase, 0.0, clampf(6.0 * delta, 0.0, 1.0))
@@ -584,21 +704,25 @@ func _update_weapon_stub(delta: float) -> void:
 	var bob_x: float = sin(_bob_phase) * 0.009 * bob_scale
 	var bob_y: float = absf(cos(_bob_phase)) * 0.012 * bob_scale
 	var hip_pos: Vector3 = Vector3(0.20, -0.17, -0.34)
-	var ads_pos: Vector3 = Vector3(0.0, -0.062, -0.22)
+	var ads_pos: Vector3 = Vector3(0.0, -0.088, -0.22)
 	var reload_drop: float = 0.0
 	if _is_reloading:
 		var rt: float = clampf(1.0 - (_reload_timer / RELOAD_DURATION), 0.0, 1.0)
 		reload_drop = sin(rt * PI) * 0.16
 
 	_weapon_pivot.position = hip_pos.lerp(ads_pos, _ads_blend) + Vector3(bob_x, -bob_y - reload_drop, _kick_back * 0.04)
-	_weapon_pivot.rotation = Vector3(_kick_back * 0.055 - (0.35 if _is_reloading else 0.0), 0.0, -0.18 if _is_sliding else 0.0)
+	_weapon_pivot.rotation = Vector3(_kick_back * 0.055 - (0.35 if _is_reloading else 0.0), 0.0, -0.18 if _is_sliding else (0.14 if _is_diving else 0.0))
 
 
 func get_stance_label() -> String:
 	if _is_mantling:
 		return "MANTLE"
+	if _is_diving:
+		return "DIVE"
 	if _is_sliding:
 		return "SLIDE"
+	if _is_prone:
+		return "PRONE"
 	if not is_on_floor():
 		return "AIR"
 	if _is_crouching:
@@ -619,4 +743,4 @@ func _emit_stance_if_changed() -> void:
 
 
 func _emit_weapon_state() -> void:
-	weapon_state_changed.emit(_ammo_mag, _ammo_reserve, _is_reloading, _touch_ads or _desktop_ads)
+	weapon_state_changed.emit(_ammo_mag, _ammo_reserve, _is_reloading, _is_ads_active())

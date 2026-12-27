@@ -10,6 +10,10 @@ signal fire_changed(is_firing: bool)
 signal jump_pressed
 # Emitted on Crouch / Tactical Knee-Slide button press.
 signal crouch_pressed
+# Emitted on Prone / Dolphin Dive / Stand-Up button press.
+signal prone_pressed
+# Emitted when the dedicated Hip-Fire button is pressed or released.
+signal hip_fire_changed(is_firing: bool)
 # Emitted on ADS button tap.
 signal ads_toggled
 # Emitted on Reload button tap.
@@ -29,8 +33,8 @@ const COL_FIRE_RING: Color = Color(1.0, 0.44, 0.28, 0.90)
 const COL_ICON: Color = Color(0.97, 0.98, 0.99, 0.94)
 const COL_ICON_SHADOW: Color = Color(0.0, 0.0, 0.0, 0.45)
 
-# Safe top HUD strip kept free of joystick/look captures (protects FPS + Update buttons).
-const TOP_HUD_GUARD_Y: float = 64.0
+# Safe top HUD strip kept free of joystick/look captures (protects FPS + profiler toggle row + Update button).
+const TOP_HUD_GUARD_Y: float = 96.0
 const JOY_DEADZONE: float = 0.14
 const SPRINT_LOCK_TRIGGER_Y: float = -0.84
 const RELOAD_VISUAL_DURATION: float = 1.40
@@ -39,6 +43,7 @@ const RELOAD_VISUAL_DURATION: float = 1.40
 var _move_idx: int = -1
 var _look_idx: int = -1
 var _fire_idx: int = -1
+var _hip_fire_idx: int = -1
 
 # Joystick state.
 var _joy_radius: float = 62.0
@@ -60,12 +65,15 @@ var _reticle_bloom: float = 0.0
 var _reticle_ads: bool = false
 var _jump_flash: float = 0.0
 var _crouch_flash: float = 0.0
+var _prone_flash: float = 0.0
 var _reload_flash: float = 0.0
 
 # Computed button centers & radii (viewport coordinates, safe-area adjusted).
 var _ui_unit: float = 1.0
 var _btn_fire_pos: Vector2 = Vector2.ZERO
 var _btn_fire_r: float = 52.0
+var _btn_hip_fire_pos: Vector2 = Vector2.ZERO
+var _btn_hip_fire_r: float = 34.0
 var _btn_ads_pos: Vector2 = Vector2.ZERO
 var _btn_ads_r: float = 36.0
 var _btn_reload_pos: Vector2 = Vector2.ZERO
@@ -74,6 +82,8 @@ var _btn_jump_pos: Vector2 = Vector2.ZERO
 var _btn_jump_r: float = 36.0
 var _btn_crouch_pos: Vector2 = Vector2.ZERO
 var _btn_crouch_r: float = 36.0
+var _btn_prone_pos: Vector2 = Vector2.ZERO
+var _btn_prone_r: float = 30.0
 
 
 func _ready() -> void:
@@ -84,6 +94,8 @@ func _ready() -> void:
 
 
 func set_weapon_visuals(_mag: int, _reserve: int, reloading: bool, ads_active: bool) -> void:
+	if reloading == _reloading and ads_active == _ads_active:
+		return
 	if reloading and not _reloading:
 		_reload_elapsed = 0.0
 	elif not reloading:
@@ -94,12 +106,18 @@ func set_weapon_visuals(_mag: int, _reserve: int, reloading: bool, ads_active: b
 
 
 func set_stance(stance_label: String) -> void:
+	set_stance_visual(stance_label)
+
+
+func set_stance_visual(stance_label: String) -> void:
 	if _stance != stance_label:
 		_stance = stance_label
 		queue_redraw()
 
 
 func set_reticle_state(bloom: float, ads_active: bool) -> void:
+	if absf(bloom - _reticle_bloom) <= 0.0001 and ads_active == _reticle_ads:
+		return
 	_reticle_bloom = bloom
 	_reticle_ads = ads_active
 	queue_redraw()
@@ -112,6 +130,9 @@ func _process(delta: float) -> void:
 		dirty = true
 	if _crouch_flash > 0.0:
 		_crouch_flash = maxf(0.0, _crouch_flash - delta * 5.0)
+		dirty = true
+	if _prone_flash > 0.0:
+		_prone_flash = maxf(0.0, _prone_flash - delta * 5.0)
 		dirty = true
 	if _reload_flash > 0.0:
 		_reload_flash = maxf(0.0, _reload_flash - delta * 5.0)
@@ -145,10 +166,12 @@ func _recompute_layout() -> void:
 	_ui_unit = clampf(minf(vp.x, vp.y) / 480.0, 0.78, 1.35)
 	_joy_radius = 60.0 * _ui_unit
 	_btn_fire_r = 46.0 * _ui_unit
+	_btn_hip_fire_r = 34.0 * _ui_unit
 	_btn_ads_r = 32.0 * _ui_unit
 	_btn_reload_r = 28.0 * _ui_unit
 	_btn_jump_r = 33.0 * _ui_unit
 	_btn_crouch_r = 33.0 * _ui_unit
+	_btn_prone_r = 30.0 * _ui_unit
 
 	_joy_default_origin = Vector2(pad_l + 115.0 * _ui_unit, vp.y - pad_b - 102.0 * _ui_unit)
 	if not _joy_active and not _sprint_locked:
@@ -158,8 +181,11 @@ func _recompute_layout() -> void:
 	_btn_fire_pos = Vector2(vp.x - pad_r - 78.0 * _ui_unit, vp.y - pad_b - 116.0 * _ui_unit)
 	_btn_jump_pos = Vector2(vp.x - pad_r - 50.0 * _ui_unit, vp.y - pad_b - 224.0 * _ui_unit)
 	_btn_crouch_pos = Vector2(vp.x - pad_r - 136.0 * _ui_unit, vp.y - pad_b - 206.0 * _ui_unit)
+	_btn_prone_pos = Vector2(vp.x - pad_r - 210.0 * _ui_unit, vp.y - pad_b - 178.0 * _ui_unit)
 	_btn_ads_pos = Vector2(vp.x - pad_r - 174.0 * _ui_unit, vp.y - pad_b - 114.0 * _ui_unit)
 	_btn_reload_pos = Vector2(vp.x - pad_r - 148.0 * _ui_unit, vp.y - pad_b - 42.0 * _ui_unit)
+	# Upper-left claw-friendly second hip-fire button below TOP_HUD_GUARD_Y.
+	_btn_hip_fire_pos = Vector2(pad_l + 68.0 * _ui_unit, maxf(TOP_HUD_GUARD_Y + 46.0 * _ui_unit, vp.y * 0.36))
 	queue_redraw()
 
 
@@ -182,6 +208,13 @@ func _handle_touch_down(idx: int, pos: Vector2) -> void:
 
 	var hit_pad: float = 6.0 * _ui_unit
 
+	# Dedicated Hip-Fire button checked before left 45% joystick capture.
+	if pos.distance_to(_btn_hip_fire_pos) <= _btn_hip_fire_r + hit_pad and _hip_fire_idx == -1:
+		_hip_fire_idx = idx
+		hip_fire_changed.emit(true)
+		queue_redraw()
+		return
+
 	# Action buttons on right side (checked first with modest thumb padding).
 	if pos.distance_to(_btn_fire_pos) <= _btn_fire_r + hit_pad and _fire_idx == -1:
 		_fire_idx = idx
@@ -196,6 +229,11 @@ func _handle_touch_down(idx: int, pos: Vector2) -> void:
 	if pos.distance_to(_btn_crouch_pos) <= _btn_crouch_r + hit_pad:
 		_crouch_flash = 1.0
 		crouch_pressed.emit()
+		queue_redraw()
+		return
+	if pos.distance_to(_btn_prone_pos) <= _btn_prone_r + hit_pad:
+		_prone_flash = 1.0
+		prone_pressed.emit()
 		queue_redraw()
 		return
 	if pos.distance_to(_btn_ads_pos) <= _btn_ads_r + hit_pad:
@@ -246,6 +284,9 @@ func _handle_touch_drag(idx: int, pos: Vector2, relative: Vector2) -> void:
 		move_updated.emit(_move_vec, _sprint_active)
 		queue_redraw()
 		return
+	if idx == _hip_fire_idx:
+		# Do not forward look-drag from hip-fire button so claw taps never jerk aim.
+		return
 	if idx == _fire_idx:
 		# Allow smooth drag-to-aim while holding the Fire button.
 		look_dragged.emit(relative)
@@ -274,6 +315,11 @@ func _handle_touch_up(idx: int) -> void:
 			_move_vec = Vector2.ZERO
 			_sprint_active = false
 		move_updated.emit(_move_vec, _sprint_active)
+		queue_redraw()
+		return
+	if idx == _hip_fire_idx:
+		_hip_fire_idx = -1
+		hip_fire_changed.emit(false)
 		queue_redraw()
 		return
 	if idx == _fire_idx:
@@ -316,6 +362,17 @@ func _draw() -> void:
 	# Contextual Crouch / Tactical Knee-Slide button.
 	_draw_tactical_btn(_btn_crouch_pos, _btn_crouch_r, crouch_active, false, slide_ready and not crouch_active)
 	_draw_icon_crouch_or_slide(_btn_crouch_pos, _btn_crouch_r, slide_ready)
+
+	# Contextual Prone / Dolphin Dive / Stand-Up button.
+	var prone_active: bool = _prone_flash > 0.1 or _stance == "PRONE" or _stance == "DIVE"
+	var dive_ready: bool = _stance == "SPRINT"
+	_draw_tactical_btn(_btn_prone_pos, _btn_prone_r, prone_active, false, dive_ready and not prone_active)
+	_draw_icon_prone_or_dive(_btn_prone_pos, _btn_prone_r, _stance)
+
+	# Upper-left dedicated Hip-Fire button.
+	var hip_fire_active: bool = _hip_fire_idx != -1
+	_draw_tactical_btn(_btn_hip_fire_pos, _btn_hip_fire_r, hip_fire_active, true, false)
+	_draw_icon_hip_fire(_btn_hip_fire_pos, _btn_hip_fire_r, hip_fire_active)
 
 
 func _draw_crosshair(c: Vector2) -> void:
@@ -654,3 +711,88 @@ func _draw_icon_sprint_lock(c: Vector2, r: float, locked: bool) -> void:
 	# Crisp lock dot at apex when auto-sprint is latched.
 	if locked:
 		draw_circle(c + Vector2(0.0, -s * 0.72), maxf(2.0, s * 0.20), COL_ACCENT)
+
+
+func _draw_icon_prone_or_dive(c: Vector2, r: float, stance_label: String) -> void:
+	var s: float = r * 0.50
+	var stroke: float = maxf(2.0, 2.3 * _ui_unit)
+
+	if stance_label == "SPRINT":
+		# Dolphin Dive preview: angled forward-leaping silhouette + motion trails.
+		var head_d: Vector2 = c + Vector2(s * 0.46, -s * 0.30)
+		var shoulder_d: Vector2 = c + Vector2(s * 0.26, -s * 0.14)
+		var hip_d: Vector2 = c + Vector2(-s * 0.22, s * 0.16)
+		var foot_d: Vector2 = c + Vector2(-s * 0.72, s * 0.34)
+		var arm_d: Vector2 = c + Vector2(s * 0.68, s * 0.04)
+		var spine_d: PackedVector2Array = PackedVector2Array([shoulder_d, hip_d, foot_d])
+		draw_circle(head_d + Vector2(0.0, 1.5), s * 0.19, COL_ICON_SHADOW)
+		draw_polyline(PackedVector2Array([spine_d[0] + Vector2(0.0, 1.5), spine_d[1] + Vector2(0.0, 1.5), spine_d[2] + Vector2(0.0, 1.5)]), COL_ICON_SHADOW, stroke + 1.0, true)
+		draw_line(shoulder_d + Vector2(0.0, 1.5), arm_d + Vector2(0.0, 1.5), COL_ICON_SHADOW, stroke + 0.6, true)
+		draw_circle(head_d, s * 0.17, COL_ICON)
+		draw_polyline(spine_d, COL_ICON, stroke, true)
+		draw_line(shoulder_d, arm_d, COL_ICON, stroke * 0.85, true)
+		draw_line(c + Vector2(-s * 0.88, -s * 0.16), c + Vector2(-s * 0.42, -s * 0.16), Color(COL_ICON.r, COL_ICON.g, COL_ICON.b, 0.68), 1.6, true)
+		draw_line(c + Vector2(-s * 0.74, s * 0.04), c + Vector2(-s * 0.38, s * 0.04), Color(COL_ICON.r, COL_ICON.g, COL_ICON.b, 0.50), 1.4, true)
+		return
+
+	if stance_label == "PRONE" or stance_label == "DIVE":
+		# Stand-Up icon: crisp upward chevron rising from a flat ground bar.
+		var col_up: Color = COL_ACCENT if stance_label == "DIVE" else COL_ICON
+		var chev: PackedVector2Array = PackedVector2Array([
+			c + Vector2(-s * 0.58, s * 0.08),
+			c + Vector2(0.0, -s * 0.52),
+			c + Vector2(s * 0.58, s * 0.08),
+		])
+		draw_polyline(PackedVector2Array([chev[0] + Vector2(0.0, 1.5), chev[1] + Vector2(0.0, 1.5), chev[2] + Vector2(0.0, 1.5)]), COL_ICON_SHADOW, stroke + 1.0, true)
+		draw_polyline(chev, col_up, stroke, true)
+		draw_line(c + Vector2(0.0, -s * 0.42), c + Vector2(0.0, s * 0.34), col_up, stroke * 0.85, true)
+		draw_line(c + Vector2(-s * 0.66, s * 0.54), c + Vector2(s * 0.66, s * 0.54), Color(col_up.r, col_up.g, col_up.b, 0.72), 1.7, true)
+		return
+
+	# Default Prone silhouette: operator flat along ground baseline.
+	var head_p: Vector2 = c + Vector2(-s * 0.52, -s * 0.06)
+	var body_p: PackedVector2Array = PackedVector2Array([
+		c + Vector2(-s * 0.32, s * 0.14),
+		c + Vector2(s * 0.18, s * 0.16),
+		c + Vector2(s * 0.70, s * 0.24),
+	])
+	draw_circle(head_p + Vector2(0.0, 1.5), s * 0.19, COL_ICON_SHADOW)
+	draw_polyline(PackedVector2Array([body_p[0] + Vector2(0.0, 1.5), body_p[1] + Vector2(0.0, 1.5), body_p[2] + Vector2(0.0, 1.5)]), COL_ICON_SHADOW, stroke + 1.0, true)
+	draw_circle(head_p, s * 0.17, COL_ICON)
+	draw_polyline(body_p, COL_ICON, stroke, true)
+	draw_line(c + Vector2(-s * 0.76, s * 0.46), c + Vector2(s * 0.76, s * 0.46), Color(COL_ICON.r, COL_ICON.g, COL_ICON.b, 0.58), 1.6, true)
+
+
+func _draw_icon_hip_fire(c: Vector2, r: float, active: bool) -> void:
+	# Crisp minimalist hip-fire bullet icon (single bold diagonal round + spread ticks).
+	var ang: float = 0.58
+	var s: float = r * 0.58
+	var col: Color = Color(1.0, 0.96, 0.90, 0.98) if active else COL_ICON
+	var bw: float = s * 0.16
+	var bh: float = s * 0.44
+	var tip: Vector2 = _rot_pt(c, Vector2(0.0, -bh - s * 0.24), ang)
+	var sh_l: Vector2 = _rot_pt(c, Vector2(-bw, -bh + s * 0.08), ang)
+	var sh_r: Vector2 = _rot_pt(c, Vector2(bw, -bh + s * 0.08), ang)
+	var bt_l: Vector2 = _rot_pt(c, Vector2(-bw, bh), ang)
+	var bt_r: Vector2 = _rot_pt(c, Vector2(bw, bh), ang)
+	var poly: PackedVector2Array = PackedVector2Array([tip, sh_r, bt_r, bt_l, sh_l])
+	var sh_poly: PackedVector2Array = PackedVector2Array([
+		tip + Vector2(0.0, 1.5),
+		sh_r + Vector2(0.0, 1.5),
+		bt_r + Vector2(0.0, 1.5),
+		bt_l + Vector2(0.0, 1.5),
+		sh_l + Vector2(0.0, 1.5),
+	])
+	draw_colored_polygon(sh_poly, COL_ICON_SHADOW)
+	draw_colored_polygon(poly, col)
+
+	var g_l: Vector2 = _rot_pt(c, Vector2(-bw - 0.5, bh - s * 0.13), ang)
+	var g_r: Vector2 = _rot_pt(c, Vector2(bw + 0.5, bh - s * 0.13), ang)
+	draw_line(g_l, g_r, Color(0.10, 0.08, 0.08, 0.55), 1.4, true)
+
+	# Small spread bracket marks distinguishing hip-fire from primary Fire.
+	var tick_col: Color = Color(1.0, 0.85, 0.42, 0.92) if active else Color(col.r, col.g, col.b, 0.65)
+	var spark_o: Vector2 = _rot_pt(c, Vector2(0.0, -bh - s * 0.34), ang)
+	for sa: float in [-0.55, 0.55]:
+		var sd: Vector2 = Vector2(sin(ang + sa), -cos(ang + sa))
+		draw_line(spark_o + sd * 2.0, spark_o + sd * (s * 0.28), tick_col, 1.8, true)
