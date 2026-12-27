@@ -33,9 +33,15 @@ var _mat_tracer: StandardMaterial3D
 var _mat_puff_world: StandardMaterial3D
 var _mat_puff_target: StandardMaterial3D
 
+var _unit_box: BoxMesh
 var _cyl_drum: CylinderMesh
 var _cyl_wheel: CylinderMesh
 var _cyl_dish: CylinderMesh
+var _static_world: StaticBody3D
+var _batch_map: Dictionary = {}
+var _batch_sts: Array[SurfaceTool] = []
+var _batch_mats: Array[StandardMaterial3D] = []
+var _batch_shadows: Array[bool] = []
 
 var _env: Environment
 var _sun: DirectionalLight3D
@@ -81,14 +87,7 @@ func _ready() -> void:
 	_init_materials()
 	_build_lighting_and_sky()
 	_build_savanna_hills()
-	_build_ground_and_markings()
-	_build_perimeter_fence()
-	_build_range_lane()
-	_build_ops_zone()
-	_build_helipad_and_chopper()
-	_build_south_gate_and_trucks()
-	_build_watchtower()
-	_build_plains_vegetation()
+	_build_greybox_geometry()
 	_build_range_targets()
 	_build_fx_pools()
 	_spawn_player_and_controls()
@@ -137,6 +136,8 @@ func _init_materials() -> void:
 	_mat_puff_world = _make_mat(Color(0.84, 0.80, 0.72), 1.0, true)
 	_mat_puff_target = _make_mat(Color(1.0, 0.74, 0.24), 1.0, true)
 
+	_unit_box = BoxMesh.new()
+	_unit_box.size = Vector3.ONE
 	_cyl_drum = CylinderMesh.new()
 	_cyl_drum.top_radius = 0.30
 	_cyl_drum.bottom_radius = 0.30
@@ -202,7 +203,7 @@ func _build_lighting_and_sky() -> void:
 	_sun.rotation_degrees = Vector3(-28.0, -48.0, 0.0)
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = 60.0
+	_sun.directional_shadow_max_distance = 50.0
 	add_child(_sun)
 
 
@@ -237,6 +238,23 @@ func _build_savanna_hills() -> void:
 	hills.material_override = _mat_hill
 	hills.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(hills)
+
+
+func _build_greybox_geometry() -> void:
+	_static_world = StaticBody3D.new()
+	_static_world.collision_layer = 1
+	_static_world.collision_mask = 0
+	add_child(_static_world)
+	_build_ground_and_markings()
+	_build_perimeter_fence()
+	_build_range_lane()
+	_build_ops_zone()
+	_build_helipad_and_chopper()
+	_build_south_gate_and_trucks()
+	_build_watchtower()
+	_build_plains_vegetation()
+	_build_range_tracks()
+	_flush_static_batches()
 
 
 func _build_ground_and_markings() -> void:
@@ -356,7 +374,7 @@ func _build_ops_zone() -> void:
 		_add_box(base + Vector3(0.0, ty, -w * 0.5), Vector3(w, 0.08, 0.08), _mat_steel, false, false)
 		_add_box(base + Vector3(w * 0.5, ty, 0.0), Vector3(0.08, 0.08, w), _mat_steel, false, false)
 		_add_box(base + Vector3(-w * 0.5, ty, 0.0), Vector3(0.08, 0.08, w), _mat_steel, false, false)
-	_beacon_mesh = _add_box(base + Vector3(0.0, 14.55, 0.0), Vector3(0.28, 0.28, 0.28), _mat_beacon, false, false)
+	_beacon_mesh = _add_dynamic_box(base + Vector3(0.0, 14.55, 0.0), Vector3(0.28, 0.28, 0.28), _mat_beacon)
 
 	# White low-poly satellite dish on tripod at (-24.8, 0.0, -19.5).
 	var dish_pos: Vector3 = Vector3(-24.8, 0.0, -19.5)
@@ -441,19 +459,10 @@ func _build_south_gate_and_trucks() -> void:
 	_add_box(Vector3(-8.0, 0.65, 30.8), Vector3(4.2, 1.30, 1.0), _mat_berm, true, true)
 	_add_box(Vector3(7.8, 0.65, 30.8), Vector3(4.2, 1.30, 1.0), _mat_berm, true, true)
 	_add_box(Vector3(-3.3, 0.62, 32.0), Vector3(0.28, 1.24, 0.28), _mat_steel, false, true)
-	var arm_pivot: Node3D = Node3D.new()
-	arm_pivot.position = Vector3(-3.3, 1.08, 32.0)
-	arm_pivot.rotation.z = 0.66
-	add_child(arm_pivot)
+	var arm_xf: Transform3D = Transform3D(Basis.from_euler(Vector3(0.0, 0.0, 0.66)), Vector3(-3.3, 1.08, 32.0))
 	for i: int in range(6):
-		var seg: MeshInstance3D = MeshInstance3D.new()
-		var bm: BoxMesh = BoxMesh.new()
-		bm.size = Vector3(1.22, 0.11, 0.11)
-		seg.mesh = bm
-		seg.material_override = _mat_rust if (i % 2 == 0) else _mat_white
-		seg.position = Vector3(0.62 + float(i) * 1.22, 0.0, 0.0)
-		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		arm_pivot.add_child(seg)
+		var seg_xf: Transform3D = arm_xf * Transform3D(Basis.from_scale(Vector3(1.22, 0.11, 0.11)), Vector3(0.62 + float(i) * 1.22, 0.0, 0.0))
+		_queue_mesh(_unit_box, seg_xf, _mat_rust if (i % 2 == 0) else _mat_white, false)
 
 	# 2 armored trucks in west striped bays (facing North -Z).
 	_build_armored_truck(Vector3(-16.0, 0.0, 25.5))
@@ -517,6 +526,13 @@ func _build_plains_vegetation() -> void:
 		_add_box(p + Vector3(0.85, 0.30, 0.45), Vector3(1.1, 0.60, 1.0), _mat_foliage, false, false)
 
 
+func _build_range_tracks() -> void:
+	for cfg: Array in [[Vector3(-4.0, 0.0, 4.5), 2.0], [Vector3(-2.5, 0.0, -5.5), 3.2], [Vector3(-7.5, 0.0, -17.5), 3.0]]:
+		var pos: Vector3 = cfg[0] as Vector3
+		var r_m: float = float(cfg[1])
+		_add_stripe(Vector3(pos.x, STRIPE_CENTER_Y, pos.z), Vector3(r_m * 2.0 + 0.7, STRIPE_THICKNESS, 0.16), _mat_steel)
+
+
 func _build_range_targets() -> void:
 	var statics: Array[Vector3] = [
 		Vector3(-3.5, 0.0, 8.5), Vector3(2.5, 0.0, 2.0), Vector3(-6.0, 0.0, -9.0),
@@ -533,13 +549,10 @@ func _build_range_targets() -> void:
 		[Vector3(-7.5, 0.0, -17.5), 3.0, 1.75, 2.2],
 	]
 	for cfg: Array in movers:
-		var pos: Vector3 = cfg[0] as Vector3
-		var r_m: float = float(cfg[1])
-		_add_stripe(Vector3(pos.x, STRIPE_CENTER_Y, pos.z), Vector3(r_m * 2.0 + 0.7, STRIPE_THICKNESS, 0.16), _mat_steel)
 		var mover: Node3D = RangeTargetScript.new()
-		mover.position = pos
+		mover.position = cfg[0] as Vector3
 		add_child(mover)
-		mover.call("configure_motion", Vector3.RIGHT, r_m, float(cfg[2]), float(cfg[3]))
+		mover.call("configure_motion", Vector3.RIGHT, float(cfg[1]), float(cfg[2]), float(cfg[3]))
 
 
 func _build_fx_pools() -> void:
@@ -600,6 +613,45 @@ func _update_fx_pools(delta: float) -> void:
 	_fx_active = any_active
 
 
+func _queue_mesh(mesh: Mesh, xform: Transform3D, mat: StandardMaterial3D, cast_shadow: bool) -> void:
+	var key: String = "%d_%d" % [mat.get_instance_id(), 1 if cast_shadow else 0]
+	var idx: int = int(_batch_map.get(key, -1))
+	if idx == -1:
+		idx = _batch_sts.size()
+		_batch_map[key] = idx
+		var st: SurfaceTool = SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		_batch_sts.append(st)
+		_batch_mats.append(mat)
+		_batch_shadows.append(cast_shadow)
+	_batch_sts[idx].append_from(mesh, 0, xform)
+
+
+func _flush_static_batches() -> void:
+	for i: int in range(_batch_sts.size()):
+		var mi: MeshInstance3D = MeshInstance3D.new()
+		mi.mesh = _batch_sts[i].commit()
+		mi.material_override = _batch_mats[i]
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if _batch_shadows[i] else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(mi)
+	_batch_map.clear()
+	_batch_sts.clear()
+	_batch_mats.clear()
+	_batch_shadows.clear()
+
+
+func _add_dynamic_box(center: Vector3, size: Vector3, mat: StandardMaterial3D) -> MeshInstance3D:
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	var bm: BoxMesh = BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	mi.material_override = mat
+	mi.position = center
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	return mi
+
+
 func _add_pad(center: Vector3, size: Vector3, mat: StandardMaterial3D) -> void:
 	_add_box(center, size, mat, false, false)
 
@@ -608,47 +660,29 @@ func _add_stripe(center: Vector3, size: Vector3, mat: StandardMaterial3D) -> voi
 	_add_box(center, size, mat, false, false)
 
 
-func _add_box(center: Vector3, size: Vector3, mat: StandardMaterial3D, cast_shadow: bool = true, collide: bool = true) -> MeshInstance3D:
-	return _add_box_rot(center, size, mat, Vector3.ZERO, cast_shadow, collide)
+func _add_box(center: Vector3, size: Vector3, mat: StandardMaterial3D, cast_shadow: bool = true, collide: bool = true) -> void:
+	_add_box_rot(center, size, mat, Vector3.ZERO, cast_shadow, collide)
 
 
-func _add_box_rot(center: Vector3, size: Vector3, mat: StandardMaterial3D, rot: Vector3, cast_shadow: bool = true, collide: bool = true) -> MeshInstance3D:
-	var mi: MeshInstance3D = MeshInstance3D.new()
-	var bm: BoxMesh = BoxMesh.new()
-	bm.size = size
-	mi.mesh = bm
-	mi.material_override = mat
-	mi.position = center
-	mi.rotation = rot
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
+func _add_box_rot(center: Vector3, size: Vector3, mat: StandardMaterial3D, rot: Vector3, cast_shadow: bool = true, collide: bool = true) -> void:
+	var basis: Basis = Basis.from_euler(rot) * Basis.from_scale(size)
+	_queue_mesh(_unit_box, Transform3D(basis, center), mat, cast_shadow)
 	if collide:
 		_add_collider_only(center, size, rot)
-	return mi
 
 
 func _add_collider_only(center: Vector3, size: Vector3, rot: Vector3) -> void:
-	var body: StaticBody3D = StaticBody3D.new()
-	body.collision_layer = 1
-	body.collision_mask = 0
-	body.position = center
-	body.rotation = rot
 	var col: CollisionShape3D = CollisionShape3D.new()
 	var shape: BoxShape3D = BoxShape3D.new()
 	shape.size = size
 	col.shape = shape
-	body.add_child(col)
-	add_child(body)
+	col.position = center
+	col.rotation = rot
+	_static_world.add_child(col)
 
 
 func _add_mesh(mesh: Mesh, center: Vector3, mat: StandardMaterial3D, rot: Vector3, cast_shadow: bool, collide: bool = false) -> void:
-	var mi: MeshInstance3D = MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.position = center
-	mi.rotation = rot
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(mi)
+	_queue_mesh(mesh, Transform3D(Basis.from_euler(rot), center), mat, cast_shadow)
 	if collide:
 		_add_collider_only(center, Vector3(0.60, 0.94, 0.60), rot)
 
