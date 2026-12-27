@@ -287,6 +287,11 @@ jobs:
           if [ -f "scripts/update_checker.gd" ]; then
             godot --headless --path . --check-only --script res://scripts/update_checker.gd 2>&1 | tee -a build/logs/check-script.log
           fi
+          for s in scripts/player_controller.gd scripts/touch_controls.gd scripts/greybox_yard.gd; do
+            if [ -f "${s}" ]; then
+              godot --headless --path . --check-only --script "res://${s}" 2>&1 | tee -a build/logs/check-script.log
+            fi
+          done
           if grep -E "(SCRIPT ERROR|ERROR:)" build/logs/check-script.log; then
             echo "::error::GDScript check produced SCRIPT ERROR or ERROR: entries."
             exit 1
