@@ -12,17 +12,14 @@ const PUFF_LIFETIME: float = 0.14
 const BEACON_INTERVAL: float = 0.9
 const PAD_CENTER_Y: float = 0.009
 const PAD_THICKNESS: float = 0.018
-const WORN_CENTER_Y: float = 0.0185
-const WORN_THICKNESS: float = 0.009
 const STRIPE_CENTER_Y: float = 0.030
 const STRIPE_THICKNESS: float = 0.012
 const TEX_TILE_M: float = 3.5
 const TEX_TILE_DIRT_M: float = 9.0
 
 var _mat_plain: StandardMaterial3D
-var _mat_transition: StandardMaterial3D
+var _mat_terrain: Material
 var _mat_apron: StandardMaterial3D
-var _mat_apron_worn: StandardMaterial3D
 var _mat_berm: StandardMaterial3D
 var _mat_tan: StandardMaterial3D
 var _mat_tent: StandardMaterial3D
@@ -34,7 +31,6 @@ var _mat_glass: StandardMaterial3D
 var _mat_solar: StandardMaterial3D
 var _mat_white: StandardMaterial3D
 var _mat_rust: StandardMaterial3D
-var _mat_hill: StandardMaterial3D
 var _mat_hill_far: StandardMaterial3D
 var _mat_foliage: StandardMaterial3D
 var _mat_rock_light: StandardMaterial3D
@@ -133,11 +129,9 @@ func _process(delta: float) -> void:
 
 
 func _init_materials() -> void:
-	_mat_plain = _make_mat(Color(0.54, 0.48, 0.39), 0.96)
-	_mat_transition = _make_mat(Color(0.42, 0.36, 0.29), 0.96)
-	_mat_apron = _make_mat(Color(0.44, 0.435, 0.415), 0.93)
-	_mat_apron_worn = _make_mat(Color(0.36, 0.35, 0.32), 0.95)
-	_mat_berm = _make_mat(Color(0.56, 0.50, 0.41), 0.96)
+	_mat_plain = _make_mat(Color(0.70, 0.59, 0.44), 0.96)
+	_mat_apron = _make_mat(Color(0.62, 0.60, 0.55), 0.96)
+	_mat_berm = _make_mat(Color(0.68, 0.58, 0.44), 0.96)
 	_mat_tan = _make_mat(Color(0.761, 0.671, 0.518), 0.88)
 	_mat_tent = _make_mat(Color(0.824, 0.773, 0.659), 0.92)
 	_mat_steel = _make_mat(Color(0.24, 0.26, 0.28), 0.62)
@@ -150,28 +144,30 @@ func _init_materials() -> void:
 	_mat_solar.metallic = 0.55
 	_mat_white = _make_mat(Color(0.878, 0.871, 0.831), 0.90)
 	_mat_rust = _make_mat(Color(0.659, 0.251, 0.180), 0.82)
-	_mat_hill = _make_mat(Color(1.0, 1.0, 1.0), 0.98)
-	_mat_hill.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_mat_hill.vertex_color_use_as_albedo = true
-	_mat_hill_far = _make_mat(Color(0.68, 0.67, 0.64), 1.0)
+	_mat_hill_far = _make_mat(Color(0.76, 0.71, 0.62), 1.0)
 	_mat_hill_far.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mat_foliage = _make_mat(Color(0.369, 0.376, 0.235), 0.95)
-	_mat_rock_light = _make_mat(Color(0.55, 0.50, 0.43), 0.94)
-	_mat_rock_dark = _make_mat(Color(0.38, 0.34, 0.29), 0.96)
-	_mat_grass = _make_mat(Color(0.62, 0.55, 0.34), 0.98)
+	_mat_rock_light = _make_mat(Color(0.56, 0.50, 0.42), 0.94)
+	_mat_rock_dark = _make_mat(Color(0.39, 0.34, 0.28), 0.96)
+	_mat_grass = _make_mat(Color(0.64, 0.56, 0.35), 0.98)
 	_mat_grass.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_mat_beacon = _make_mat(Color(1.0, 0.18, 0.12), 1.0, true)
 	_mat_tracer = _make_mat(Color(1.0, 0.90, 0.58), 1.0, true)
 	_mat_puff_world = _make_mat(Color(0.84, 0.80, 0.72), 1.0, true)
 	_mat_puff_target = _make_mat(Color(1.0, 0.74, 0.24), 1.0, true)
 
-	_apply_pbr(_mat_plain, "res://assets/textures/murram_dirt", false, false, Color(0.95, 0.92, 0.86))
-	_mat_plain.vertex_color_use_as_albedo = true
-	_apply_pbr(_mat_hill, "res://assets/textures/murram_dirt", false, false, Color(0.96, 0.92, 0.85))
-	_apply_pbr(_mat_transition, "res://assets/textures/murram_dirt", false, false, Color(0.74, 0.69, 0.60))
-	_apply_pbr(_mat_berm, "res://assets/textures/murram_dirt", false, false, Color(0.86, 0.82, 0.72))
-	_apply_pbr(_mat_apron, "res://assets/textures/concrete_worn", false, true, Color(0.92, 0.94, 0.96))
-	_apply_pbr(_mat_apron_worn, "res://assets/textures/concrete_worn", false, false, Color(0.76, 0.74, 0.70))
+	_mat_terrain = _mat_plain
+	if ResourceLoader.exists("res://shaders/maglock_terrain.gdshader"):
+		var t_shader: Shader = load("res://shaders/maglock_terrain.gdshader") as Shader
+		if t_shader != null:
+			var t_mat: ShaderMaterial = ShaderMaterial.new()
+			t_mat.shader = t_shader
+			if ResourceLoader.exists("res://assets/textures/murram_dirt_diff.jpg"):
+				var d_tex: Texture2D = load("res://assets/textures/murram_dirt_diff.jpg") as Texture2D
+				if d_tex != null:
+					t_mat.set_shader_parameter("detail_tex", d_tex)
+			_mat_terrain = t_mat
+
 	_apply_pbr(_mat_tan, "res://assets/textures/camp_wall", false, true, Color(0.98, 0.93, 0.85))
 	_apply_pbr(_mat_tent, "res://assets/textures/tent_fabric", false, true, Color(0.84, 0.86, 0.72))
 	_apply_pbr(_mat_roof, "res://assets/textures/metal_roof", true, true, Color(0.46, 0.48, 0.45))
@@ -320,92 +316,9 @@ func _sample_hill_y(x: float, z: float) -> float:
 	return maxf(0.0, (rolling + bluff + east_ridge) * rise * fade_out * road_clear)
 
 
-func _sample_ground_color(x: float, z: float) -> Color:
-	var n1: float = 0.5 + 0.5 * sin(x * 0.072 + 0.4) * cos(z * 0.064 - 0.2)
-	var n2: float = 0.5 + 0.5 * sin((x + z) * 0.048 - 1.1)
-	var earth: Color = Color(0.76, 0.68, 0.56)
-	var straw: Color = Color(0.80, 0.72, 0.50)
-	var gravel: Color = Color(0.67, 0.65, 0.61)
-	var rut: Color = Color(0.56, 0.49, 0.40)
-	var col: Color = earth.lerp(straw, clampf(n1 * 0.75 + n2 * 0.25 - 0.12, 0.0, 0.88))
-
-	# Soft weathered gravel wash around the camp yard interior.
-	var in_x: float = 1.0 - clampf((absf(x) - 22.0) / 12.0, 0.0, 1.0)
-	var in_z: float = 1.0 - clampf((absf(z) - 24.0) / 11.0, 0.0, 1.0)
-	col = col.lerp(gravel, in_x * in_z * 0.48)
-
-	# Darker worn dirt right along the perimeter fence zone (organic edge transition).
-	var fence_d: float = minf(absf(absf(x) - 30.0), absf(absf(z) - 32.0))
-	if absf(x) < 36.0 and absf(z) < 38.0 and fence_d < 5.0:
-		col = col.lerp(rut, (1.0 - fence_d / 5.0) * 0.32)
-
-	# Curved south exit dirt road & twin compacted wheel ruts.
-	if z > 24.0 and z < 115.0:
-		var rc: float = _sample_road_center_x(z)
-		var rd: float = absf(x - rc)
-		if rd < 11.0:
-			var road_w: float = 1.0 - clampf((rd - 3.0) / 8.0, 0.0, 1.0)
-			col = col.lerp(earth.darkened(0.08), road_w * 0.55)
-			var rut_l: float = exp(-pow(x - (rc - 1.5), 2.0) / 1.4)
-			var rut_r: float = exp(-pow(x - (rc + 1.5), 2.0) / 1.4)
-			col = col.lerp(rut, clampf(rut_l + rut_r, 0.0, 1.0) * 0.52)
-	return col
-
-
 func _build_savanna_hills() -> void:
-	# Layer 1 — Sloped midground rolling savanna hills + rocky bluff (1 batched draw call).
+	# Distant hazy horizon ridge layer fading smoothly into warm desert sky haze.
 	const SEGS: int = 48
-	const RINGS: int = 8
-	const R_MIN: float = 38.0
-	const R_MAX: float = 166.0
-	var st: SurfaceTool = SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var pts: Array[Vector3] = []
-	var norms: Array[Vector3] = []
-	var cols: Array[Color] = []
-	var uvs: Array[Vector2] = []
-	for ri: int in range(RINGS + 1):
-		var rt: float = float(ri) / float(RINGS)
-		var r: float = lerpf(R_MIN, R_MAX, rt)
-		for si: int in range(SEGS):
-			var a: float = TAU * float(si) / float(SEGS)
-			var px: float = cos(a) * r
-			var pz: float = sin(a) * r
-			var py: float = _sample_hill_y(px, pz) - (0.04 if ri == 0 else 0.0)
-			pts.append(Vector3(px, py, pz))
-			var hx: float = _sample_hill_y(px + 2.0, pz) - _sample_hill_y(px - 2.0, pz)
-			var hz: float = _sample_hill_y(px, pz + 2.0) - _sample_hill_y(px, pz - 2.0)
-			var n: Vector3 = Vector3(-hx, 4.0, -hz).normalized()
-			norms.append(n)
-			var slope: float = 1.0 - n.y
-			var base_c: Color = _sample_ground_color(px, pz)
-			var rock_c: Color = Color(0.55, 0.48, 0.39)
-			var ridge_c: Color = Color(0.75, 0.71, 0.61)
-			var vc: Color = base_c.lerp(rock_c, clampf(slope * 3.4, 0.0, 0.85))
-			vc = vc.lerp(ridge_c, clampf((rt - 0.55) / 0.45, 0.0, 0.65))
-			cols.append(vc)
-			uvs.append(Vector2(px / TEX_TILE_DIRT_M, pz / TEX_TILE_DIRT_M))
-	for ri: int in range(RINGS):
-		var row0: int = ri * SEGS
-		var row1: int = (ri + 1) * SEGS
-		for si: int in range(SEGS):
-			var sj: int = (si + 1) % SEGS
-			var i00: int = row0 + si
-			var i01: int = row0 + sj
-			var i10: int = row1 + si
-			var i11: int = row1 + sj
-			for idx: int in [i00, i10, i11, i00, i11, i01]:
-				st.set_color(cols[idx])
-				st.set_normal(norms[idx])
-				st.set_uv(uvs[idx])
-				st.add_vertex(pts[idx])
-	var hills: MeshInstance3D = MeshInstance3D.new()
-	hills.mesh = st.commit()
-	hills.material_override = _mat_hill
-	hills.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(hills)
-
-	# Layer 2 — Faint distant hazy ridge silhouette fading cleanly into exponential fog.
 	var st_far: SurfaceTool = SurfaceTool.new()
 	st_far.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var f_base: Array[Vector3] = []
@@ -415,8 +328,8 @@ func _build_savanna_hills() -> void:
 		var a: float = TAU * float(i) / float(SEGS)
 		var rf: float = 205.0 + 18.0 * sin(a * 3.0 + 0.9) + 10.0 * cos(a * 5.0 - 0.4)
 		var hf: float = 16.0 + 9.5 * sin(a * 4.0 - 0.5) + 5.0 * cos(a * 7.0 + 0.8)
-		f_base.append(Vector3(cos(a) * (rf - 26.0), -2.0, sin(a) * (rf - 26.0)))
-		f_peak.append(Vector3(cos(a) * rf, clampf(hf, 8.0, 32.0), sin(a) * rf))
+		f_base.append(Vector3(cos(a) * (rf - 30.0), -2.5, sin(a) * (rf - 30.0)))
+		f_peak.append(Vector3(cos(a) * rf, clampf(hf, 8.0, 30.0), sin(a) * rf))
 	for i: int in range(SEGS):
 		var prev_i: int = (i - 1 + SEGS) % SEGS
 		var next_i: int = (i + 1) % SEGS
@@ -425,7 +338,7 @@ func _build_savanna_hills() -> void:
 		var sn: Vector3 = tang.cross(slope_up).normalized()
 		if sn.dot(Vector3(-f_base[i].x, 0.0, -f_base[i].z)) < 0.0:
 			sn = -sn
-		f_norms.append((sn + Vector3(0.0, 0.75, 0.0)).normalized())
+		f_norms.append((sn + Vector3(0.0, 0.80, 0.0)).normalized())
 	for i: int in range(SEGS):
 		var j: int = (i + 1) % SEGS
 		st_far.set_normal(f_norms[i])
@@ -465,49 +378,51 @@ func _build_greybox_geometry() -> void:
 	_flush_static_batches()
 
 
-func _build_blended_ground_mesh() -> void:
-	var coords: Array[float] = [-140.0, -90.0, -56.0, -42.0, -34.0, -28.0, -22.0, -16.0, -10.0, -5.0, 0.0, 5.0, 10.0, 16.0, 22.0, 28.0, 34.0, 42.0, 56.0, 90.0, 140.0]
+func _build_unified_terrain() -> void:
+	# Single seamless ground-to-hills mesh (zero seam between yard and savanna slopes).
+	var coords: Array[float] = [-180.0, -140.0, -108.0, -82.0, -62.0, -48.0, -38.0, -28.0, -18.0, -8.0, 0.0, 8.0, 18.0, 28.0, 38.0, 48.0, 62.0, 82.0, 108.0, 140.0, 180.0]
 	var n: int = coords.size()
+	var pts: Array[Vector3] = []
+	var norms: Array[Vector3] = []
+	var uvs: Array[Vector2] = []
+	for iz: int in range(n):
+		var pz: float = coords[iz]
+		for ix: int in range(n):
+			var px: float = coords[ix]
+			var py: float = _sample_hill_y(px, pz)
+			pts.append(Vector3(px, py, pz))
+			var hx: float = _sample_hill_y(px + 2.5, pz) - _sample_hill_y(px - 2.5, pz)
+			var hz: float = _sample_hill_y(px, pz + 2.5) - _sample_hill_y(px, pz - 2.5)
+			norms.append(Vector3(-hx, 5.0, -hz).normalized())
+			uvs.append(Vector2(px / TEX_TILE_DIRT_M, pz / TEX_TILE_DIRT_M))
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for iz: int in range(n - 1):
-		var z0: float = coords[iz]
-		var z1: float = coords[iz + 1]
+		var row0: int = iz * n
+		var row1: int = (iz + 1) * n
 		for ix: int in range(n - 1):
-			var x0: float = coords[ix]
-			var x1: float = coords[ix + 1]
-			for vp: Vector2 in [Vector2(x0, z0), Vector2(x1, z0), Vector2(x1, z1), Vector2(x0, z0), Vector2(x1, z1), Vector2(x0, z1)]:
-				st.set_color(_sample_ground_color(vp.x, vp.y))
-				st.set_normal(Vector3.UP)
-				st.set_uv(Vector2(vp.x / TEX_TILE_DIRT_M, vp.y / TEX_TILE_DIRT_M))
-				st.add_vertex(Vector3(vp.x, 0.0, vp.y))
+			var i00: int = row0 + ix
+			var i10: int = row0 + ix + 1
+			var i01: int = row1 + ix
+			var i11: int = row1 + ix + 1
+			for idx: int in [i00, i10, i11, i00, i11, i01]:
+				st.set_normal(norms[idx])
+				st.set_uv(uvs[idx])
+				st.add_vertex(pts[idx])
 	var ground_mi: MeshInstance3D = MeshInstance3D.new()
 	ground_mi.mesh = st.commit()
-	ground_mi.material_override = _mat_plain
+	ground_mi.material_override = _mat_terrain
 	ground_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ground_mi)
 	_add_collider_only(Vector3(0.0, -0.5, 0.0), Vector3(280.0, 1.0, 280.0), Vector3.ZERO)
 
 
 func _build_ground_and_markings() -> void:
-	# Zone 3 & 2 — Blended organic savanna plain + gravel/fence/road gradient (1 draw call, normal_enabled = false).
-	_build_blended_ground_mesh()
+	# Continuous seamless sandy plain + gravel yard + winding road + rolling hills (1 draw call).
+	_build_unified_terrain()
 
-	# Low weathered dirt shoulder lips tucked irregularly along fence edges (visual-only, zero shadow).
-	for lx: float in [-26.5, -18.0, -9.5, 9.5, 19.5, 27.5]:
-		_add_box_rot(Vector3(lx, 0.035, 31.8), Vector3(3.4, 0.12, 1.1), _mat_transition, Vector3(0.0, 0.14 if lx < 0.0 else -0.16, 0.0), false, false)
-	for lz: float in [-24.0, -10.5, 4.5, 18.0]:
-		_add_box_rot(Vector3(-29.2, 0.035, lz), Vector3(1.3, 0.12, 4.2), _mat_transition, Vector3(0.0, 0.08, 0.0), false, false)
-		_add_box_rot(Vector3(29.2, 0.035, lz), Vector3(1.3, 0.12, 4.2), _mat_transition, Vector3(0.0, -0.09, 0.0), false, false)
-
-	# Zone 1 — Inner Camp Apron concrete pads (top y = 0.018, non-overlapping X/Z regions).
-	_add_box(Vector3(-17.5, PAD_CENTER_Y, 1.5), Vector3(22.0, PAD_THICKNESS, 56.0), _mat_apron, false, false)
-	_add_box(Vector3(11.0, PAD_CENTER_Y, 25.5), Vector3(35.0, PAD_THICKNESS, 12.0), _mat_apron, false, false)
+	# Clean sun-bleached matte concrete slab strictly under the Helipad (white H stays crisp & grounded).
 	_add_box(Vector3(18.5, PAD_CENTER_Y, -4.0), Vector3(16.0, PAD_THICKNESS, 22.0), _mat_apron, false, false)
-
-	# Zone 1b — Slightly darker/dustier worn concrete under truck bays & south gate mouth (top y = 0.023).
-	_add_box(Vector3(-13.25, WORN_CENTER_Y, 25.5), Vector3(11.6, WORN_THICKNESS, 7.6), _mat_apron_worn, false, false)
-	_add_box(Vector3(1.0, WORN_CENTER_Y, 29.0), Vector3(8.6, WORN_THICKNESS, 5.2), _mat_apron_worn, false, false)
 
 	# Level 2 painted markings (top y = 0.036, strictly above pads and worn overlays).
 	for dist_z: float in [11.5, 1.5, -8.5, -18.5]:
@@ -1044,7 +959,7 @@ func _queue_box(center: Vector3, size: Vector3, rot: Vector3, mat: StandardMater
 	var st: SurfaceTool = _get_batch_st(mat, cast_shadow)
 	var rot_basis: Basis = Basis.from_euler(rot)
 	var abs_size: Vector3 = size.abs()
-	var tile_m: float = TEX_TILE_DIRT_M if (mat == _mat_plain or mat == _mat_berm or mat == _mat_transition) else TEX_TILE_M
+	var tile_m: float = TEX_TILE_DIRT_M if (mat == _mat_plain or mat == _mat_berm) else TEX_TILE_M
 	var tri_count: int = _box_indices.size() if _box_indices.size() > 0 else _box_verts.size()
 	for k: int in range(tri_count):
 		var vi: int = _box_indices[k] if _box_indices.size() > 0 else k
