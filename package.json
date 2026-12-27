@@ -1,0 +1,13 @@
+{
+  "name": "maglock-godot-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimal zero-dependency preview placeholder for the Maglock Godot 4.8 Android project.",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js",
+    "build": "node --check server.js",
+    "lint": "node --check server.js"
+  }
+}

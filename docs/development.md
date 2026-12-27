@@ -32,10 +32,10 @@ When Godot 4.8 is available (locally or in CI):
 - Check script syntax: `godot --headless --path . --check-only --script <path>`
 - Always scan output logs for `SCRIPT ERROR` and `ERROR:`.
 
-## Obtainium & Android CI signing
-- Pushes to `main` publish/overwrite the rolling pre-release tag `dev-latest` with `maglock-debug.apk` (`arm64-v8a`) attached.
-- **Obtainium setup:** Add `https://github.com/teeDot04/maglock`, enable **Include prereleases**, and set version detection to **Use release date as version string** so each overwritten `dev-latest` build registers as an update. If the repository is private (or hits rate limits), add a read-only fine-grained GitHub token in Obtainium settings.
-- **GitHub Secrets for persistent signing on `main`** (keeps the signing certificate identical across builds so Obtainium updates install in-place without uninstalling):
+## In-app updates & Android CI signing
+- Pushes to `main` publish/overwrite the rolling pre-release tag `dev-latest` with `maglock-debug.apk` (`arm64-v8a`) and `version.json` (with an auto-bumped `versionCode` matching `LOCAL_VERSION_CODE`).
+- `scripts/update_checker.gd` (`UpdateChecker`) fetches `version.json` from `dev-latest` and emits `update_available` when a newer `versionCode` is available; keep `permissions/internet=true` enabled on the Android preset.
+- **GitHub Secrets for persistent signing on `main`** (keeps the signing certificate identical across builds so in-app updates install in-place without uninstalling):
   - `ANDROID_KEYSTORE_BASE64`: Base64-encoded `.keystore`/`.jks` file (e.g. `base64 -w0 maglock-ci.keystore`).
   - `ANDROID_KEYSTORE_PASSWORD`: Keystore password (must match the key password for Godot template export signing).
   - `ANDROID_KEYSTORE_KEY_ALIAS`: Key alias inside the keystore.

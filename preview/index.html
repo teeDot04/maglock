@@ -1,0 +1,234 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Maglock — Godot 4.8 Project</title>
+    <meta
+      name="description"
+      content="Placeholder preview for the Maglock Godot 4.8 Android project."
+    />
+    <meta property="og:title" content="Maglock — Godot 4.8 Project" />
+    <meta
+      property="og:description"
+      content="Placeholder preview for the Maglock Godot 4.8 Android project."
+    />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <style>
+      :root {
+        --bg: #11161c;
+        --panel: #182028;
+        --border: #26323e;
+        --text: #e6edf3;
+        --muted: #8b9bb0;
+        --teal: #4fd1c5;
+        --amber: #f6ad55;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: radial-gradient(circle at top right, #1b2833 0%, var(--bg) 52%);
+        color: var(--text);
+        font-family: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+        line-height: 1.5;
+        padding: 32px 20px;
+      }
+
+      .wrap {
+        max-width: 760px;
+        margin: 0 auto;
+        display: grid;
+        gap: 20px;
+      }
+
+      .header {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+
+      .icon {
+        width: 56px;
+        height: 56px;
+        border-radius: 12px;
+        flex-shrink: 0;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 1.5rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+      }
+
+      .subtitle {
+        margin: 2px 0 0;
+        color: var(--muted);
+        font-size: 0.92rem;
+      }
+
+      .card {
+        background: var(--panel);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 20px;
+      }
+
+      .card h2 {
+        margin: 0 0 12px;
+        font-size: 0.8rem;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--teal);
+      }
+
+      .note {
+        margin: 0;
+        color: var(--muted);
+        font-size: 0.92rem;
+      }
+
+      .note strong {
+        color: var(--text);
+      }
+
+      .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+        gap: 12px;
+      }
+
+      .field {
+        background: rgba(17, 22, 28, 0.65);
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        padding: 10px 12px;
+      }
+
+      .label {
+        font-size: 0.72rem;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+      }
+
+      .value {
+        margin-top: 2px;
+        font-size: 0.9rem;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        color: var(--text);
+        word-break: break-word;
+      }
+
+      ul.files {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        gap: 6px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.84rem;
+      }
+
+      ul.files li {
+        padding: 6px 10px;
+        border-radius: 6px;
+        background: rgba(17, 22, 28, 0.55);
+        border: 1px solid transparent;
+        color: var(--text);
+      }
+
+      ul.files li.gd {
+        border-color: rgba(79, 209, 197, 0.28);
+      }
+
+      ul.files li.cfg {
+        border-color: rgba(246, 173, 85, 0.25);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="wrap">
+      <header class="header">
+        <img class="icon" src="/icon.svg" alt="Maglock icon" />
+        <div>
+          <h1 id="project-name">Maglock</h1>
+          <p class="subtitle">Godot 4.8 Android project placeholder preview</p>
+        </div>
+      </header>
+
+      <section class="card">
+        <h2>Preview Notice</h2>
+        <p class="note">
+          This project stays in native <strong>Godot 4.8</strong> format (no Three.js conversion).
+          Godot is not installed inside this web preview container, so this placeholder keeps the
+          preview free of errors while we edit <code>.gd</code> and <code>.tscn</code> files.
+          Run Godot import, script checks, and APK exports locally or through GitHub Actions.
+        </p>
+      </section>
+
+      <section class="card">
+        <h2>Project Config (project.godot)</h2>
+        <div class="grid">
+          <div class="field">
+            <div class="label">Main Scene</div>
+            <div class="value" id="main-scene">Loading…</div>
+          </div>
+          <div class="field">
+            <div class="label">Features</div>
+            <div class="value" id="features">Loading…</div>
+          </div>
+          <div class="field">
+            <div class="label">Renderer</div>
+            <div class="value" id="renderer">Loading…</div>
+          </div>
+          <div class="field">
+            <div class="label">3D Physics</div>
+            <div class="value" id="physics">Loading…</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="card">
+        <h2>Repository Files</h2>
+        <ul class="files" id="file-list">
+          <li>Loading…</li>
+        </ul>
+      </section>
+    </main>
+
+    <script>
+      fetch('/api/project')
+        .then((res) => res.json())
+        .then((data) => {
+          document.getElementById('project-name').textContent = data.name || 'Maglock';
+          document.getElementById('main-scene').textContent = data.mainScene || '—';
+          document.getElementById('features').textContent = data.features || '—';
+          document.getElementById('renderer').textContent = data.renderer || '—';
+          document.getElementById('physics').textContent = data.physicsEngine || '—';
+
+          const list = document.getElementById('file-list');
+          list.innerHTML = '';
+          for (const file of data.files || []) {
+            const li = document.createElement('li');
+            li.textContent = file;
+            if (file.endsWith('.gd') || file.endsWith('.tscn')) {
+              li.className = 'gd';
+            } else if (file.endsWith('.godot') || file.endsWith('.cfg') || file.endsWith('.yml')) {
+              li.className = 'cfg';
+            }
+            list.appendChild(li);
+          }
+        })
+        .catch(() => {
+          document.getElementById('file-list').innerHTML = '<li>Unable to load project metadata.</li>';
+        });
+    </script>
+  </body>
+</html>

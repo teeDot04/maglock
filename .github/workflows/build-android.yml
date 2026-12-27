@@ -20,6 +20,7 @@ env:
   ANDROID_BUILD_TOOLS_VERSION: "36.1.0"
   ANDROID_PLATFORM_VERSION: "36"
   APK_PATH: "build/android/maglock-debug.apk"
+  VERSION_JSON_PATH: "build/android/version.json"
   RELEASE_TAG: "dev-latest"
 
 jobs:
@@ -131,7 +132,7 @@ jobs:
           EOF
 
           # On pushes to main, use a persistent keystore from GitHub Secrets so
-          # Obtainium updates share a stable certificate and install in-place.
+          # in-app updates share a stable certificate and install in-place.
           # If all three secrets are unset, fall back to an ephemeral debug keystore.
           # If only some secrets are set, fail so misconfiguration is not hidden.
           # Non-main builds (PRs / manual dispatches) always use an ephemeral debug key.
@@ -158,7 +159,7 @@ jobs:
               exit 1
             fi
 
-            echo "::warning::Persistent keystore secrets are not configured; falling back to ephemeral debug signing. In-place Obtainium updates may fail across builds."
+            echo "::warning::Persistent keystore secrets are not configured; falling back to ephemeral debug signing. In-place Android updates may fail across builds."
             SIGNING_MODE="debug-fallback"
           else
             SIGNING_MODE="debug-ephemeral"
@@ -180,6 +181,92 @@ jobs:
           echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "${GITHUB_ENV}"
           echo "SIGNING_MODE=${SIGNING_MODE}" >> "${GITHUB_ENV}"
 
+      - name: Bump Android versionCode and generate version.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Monotonically increasing integer for this workflow file (runner-only, not committed).
+          VERSION_CODE="${GITHUB_RUN_NUMBER}"
+          SHORT_SHA="${GITHUB_SHA::7}"
+          APK_NAME="$(basename "${APK_PATH}")"
+          echo "VERSION_CODE=${VERSION_CODE}" >> "${GITHUB_ENV}"
+
+          # Update version/code in the Android preset of export_presets.cfg.
+          python3 - "${VERSION_CODE}" <<'PY'
+          import re, sys
+          version_code = sys.argv[1]
+          path = "export_presets.cfg"
+          with open(path, "r", encoding="utf-8") as f:
+              text = f.read()
+          presets = re.split(r"(?=^\[preset\.\d+\][ \t]*$)", text, flags=re.M)
+          updated = False
+          for i, block in enumerate(presets):
+              if re.search(r'^platform="Android"[ \t]*$', block, flags=re.M):
+                  if re.search(r"^version/code=[ \t]*\d+[ \t]*$", block, flags=re.M):
+                      block = re.sub(
+                          r"^version/code=[ \t]*\d+[ \t]*$",
+                          f"version/code={version_code}",
+                          block,
+                          count=1,
+                          flags=re.M,
+                      )
+                  elif re.search(r"^\[preset\.\d+\.options\][ \t]*$", block, flags=re.M):
+                      block = re.sub(
+                          r"(^\[preset\.\d+\.options\][ \t]*$)",
+                          rf"\1\nversion/code={version_code}",
+                          block,
+                          count=1,
+                          flags=re.M,
+                      )
+                  else:
+                      raise SystemExit("Android preset found, but missing [preset.N.options] section.")
+                  presets[i] = block
+                  updated = True
+                  break
+          if not updated:
+              raise SystemExit("No Android preset found in export_presets.cfg.")
+          with open(path, "w", encoding="utf-8") as f:
+              f.write("".join(presets))
+          PY
+
+          # Inject matching LOCAL_VERSION_CODE into scripts/update_checker.gd if present.
+          if [ -f "scripts/update_checker.gd" ]; then
+            python3 - "${VERSION_CODE}" <<'PY'
+          import re, sys
+          vc = sys.argv[1]
+          path = "scripts/update_checker.gd"
+          with open(path, "r", encoding="utf-8") as f:
+              src = f.read()
+          new_src, count = re.subn(
+              r"^const LOCAL_VERSION_CODE:\s*int\s*=\s*\d+",
+              f"const LOCAL_VERSION_CODE: int = {vc}",
+              src,
+              count=1,
+              flags=re.M,
+          )
+          if count != 1:
+              raise SystemExit("Expected 'const LOCAL_VERSION_CODE: int = <num>' in scripts/update_checker.gd.")
+          with open(path, "w", encoding="utf-8") as f:
+              f.write(new_src)
+          PY
+          fi
+
+          # Write version.json to publish alongside the APK.
+          mkdir -p "$(dirname "${VERSION_JSON_PATH}")"
+          python3 - "${VERSION_CODE}" "${SHORT_SHA}" "${RELEASE_TAG}" "${GITHUB_REPOSITORY}" "${APK_NAME}" "${VERSION_JSON_PATH}" <<'PY'
+          import json, sys
+          vc, sha, tag, repo, apk_name, out_path = sys.argv[1:]
+          payload = {
+              "versionCode": int(vc),
+              "commit": sha,
+              "apkUrl": f"https://github.com/{repo}/releases/download/{tag}/{apk_name}",
+          }
+          with open(out_path, "w", encoding="utf-8") as f:
+              json.dump(payload, f, indent=2)
+              f.write("\n")
+          PY
+          cat "${VERSION_JSON_PATH}"
+
       - name: Import project and scan logs for errors
         shell: bash
         run: |
@@ -197,6 +284,9 @@ jobs:
           set -euo pipefail
           mkdir -p build/logs
           godot --headless --path . --check-only --script res://scenes/boot_check.gd 2>&1 | tee build/logs/check-script.log
+          if [ -f "scripts/update_checker.gd" ]; then
+            godot --headless --path . --check-only --script res://scripts/update_checker.gd 2>&1 | tee -a build/logs/check-script.log
+          fi
           if grep -E "(SCRIPT ERROR|ERROR:)" build/logs/check-script.log; then
             echo "::error::GDScript check produced SCRIPT ERROR or ERROR: entries."
             exit 1
@@ -214,7 +304,7 @@ jobs:
           fi
           test -s "${APK_PATH}"
 
-      - name: Verify APK ABI contents and signature
+      - name: Verify APK ABI contents, versionCode, and signature
         shell: bash
         run: |
           set -euo pipefail
@@ -223,14 +313,22 @@ jobs:
             echo "::error::Unexpected non-arm64-v8a native libraries found in APK."
             exit 1
           fi
+          BADGING="$("${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/aapt2" dump badging "${APK_PATH}")"
+          echo "${BADGING%%$'\n'*}"
+          if [[ "${BADGING}" != *"versionCode='${VERSION_CODE}'"* ]]; then
+            echo "::error::APK versionCode does not match expected ${VERSION_CODE}."
+            exit 1
+          fi
           "${ANDROID_HOME}/build-tools/${ANDROID_BUILD_TOOLS_VERSION}/apksigner" verify --print-certs "${APK_PATH}"
-          ls -lh "${APK_PATH}"
+          ls -lh "${APK_PATH}" "${VERSION_JSON_PATH}"
 
-      - name: Upload debug APK artifact
+      - name: Upload debug APK and version.json artifacts
         uses: actions/upload-artifact@v4
         with:
           name: maglock-android-debug-arm64
-          path: ${{ env.APK_PATH }}
+          path: |
+            ${{ env.APK_PATH }}
+            ${{ env.VERSION_JSON_PATH }}
           if-no-files-found: error
           retention-days: 14
 
@@ -244,8 +342,7 @@ jobs:
           SHORT_SHA="${GITHUB_SHA::7}"
           NOTES_FILE="${RUNNER_TEMP}/release-notes.md"
 
-          # Recreate the release so Obtainium sees a fresh release date/timestamp
-          # and move the dev-latest tag to the pushed main commit.
+          # Recreate the rolling dev-latest release and move its tag to the pushed commit.
           if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
             gh release delete "${RELEASE_TAG}" --yes
           fi
@@ -254,13 +351,14 @@ jobs:
           {
             echo "Rolling \`arm64-v8a\` debug build from \`main\` commit \`${GITHUB_SHA}\`."
             echo ""
+            echo "- **Version Code:** \`${VERSION_CODE}\`"
             echo "- **Signing:** \`${SIGNING_MODE}\`"
             if [ "${SIGNING_MODE}" = "debug-fallback" ]; then
               echo "- **Note:** Signed with an ephemeral debug keystore (persistent secrets not configured). Uninstall the previous build if Android rejects the signature."
             fi
           } > "${NOTES_FILE}"
 
-          gh release create "${RELEASE_TAG}" "${APK_PATH}" \
+          gh release create "${RELEASE_TAG}" "${APK_PATH}" "${VERSION_JSON_PATH}" \
             --title "Dev Latest (${SHORT_SHA})" \
             --notes-file "${NOTES_FILE}" \
             --prerelease \
