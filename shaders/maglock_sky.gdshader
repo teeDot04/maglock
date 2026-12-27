@@ -1,9 +1,9 @@
 shader_type sky;
 
-uniform vec3 zenith_color : source_color = vec3(0.18, 0.31, 0.45);
-uniform vec3 horizon_color : source_color = vec3(0.91, 0.74, 0.52);
-uniform vec3 ground_color : source_color = vec3(0.28, 0.25, 0.21);
-uniform vec3 sun_glow_color : source_color = vec3(1.0, 0.84, 0.56);
+uniform vec3 zenith_color : source_color = vec3(0.176, 0.357, 0.541);
+uniform vec3 horizon_color : source_color = vec3(0.875, 0.773, 0.616);
+uniform vec3 ground_color : source_color = vec3(0.420, 0.325, 0.231);
+uniform vec3 sun_glow_color : source_color = vec3(1.0, 0.90, 0.70);
 uniform float sun_disc_size : hint_range(0.005, 0.08) = 0.022;
 
 void sky() {

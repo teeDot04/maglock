@@ -9,21 +9,38 @@ const TRACER_POOL_SIZE: int = 6
 const TRACER_LIFETIME: float = 0.065
 const PUFF_POOL_SIZE: int = 6
 const PUFF_LIFETIME: float = 0.14
+const BEACON_INTERVAL: float = 0.9
+const PAD_CENTER_Y: float = 0.0
+const PAD_THICKNESS: float = 0.03
+const STRIPE_CENTER_Y: float = 0.025
+const STRIPE_THICKNESS: float = 0.014
 
-var _mat_floor: StandardMaterial3D
-var _mat_wall: StandardMaterial3D
-var _mat_mantle: StandardMaterial3D
-var _mat_slide: StandardMaterial3D
-var _mat_ramp: StandardMaterial3D
-var _mat_marker: StandardMaterial3D
-var _mat_mountain: StandardMaterial3D
-var _mat_track: StandardMaterial3D
+var _mat_plain: StandardMaterial3D
+var _mat_apron: StandardMaterial3D
+var _mat_berm: StandardMaterial3D
+var _mat_tan: StandardMaterial3D
+var _mat_tent: StandardMaterial3D
+var _mat_steel: StandardMaterial3D
+var _mat_olive: StandardMaterial3D
+var _mat_glass: StandardMaterial3D
+var _mat_solar: StandardMaterial3D
+var _mat_white: StandardMaterial3D
+var _mat_rust: StandardMaterial3D
+var _mat_hill: StandardMaterial3D
+var _mat_foliage: StandardMaterial3D
+var _mat_beacon: StandardMaterial3D
 var _mat_tracer: StandardMaterial3D
 var _mat_puff_world: StandardMaterial3D
 var _mat_puff_target: StandardMaterial3D
 
+var _cyl_drum: CylinderMesh
+var _cyl_wheel: CylinderMesh
+var _cyl_dish: CylinderMesh
+
 var _env: Environment
 var _sun: DirectionalLight3D
+var _beacon_mesh: MeshInstance3D
+var _beacon_timer: float = 0.0
 var _player: CharacterBody3D
 var _touch_ui: Control
 var _hud_stats: Label
@@ -63,8 +80,15 @@ func _ready() -> void:
 	RenderingServer.directional_shadow_atlas_set_size(1024, true)
 	_init_materials()
 	_build_lighting_and_sky()
-	_build_mountain_ring()
-	_build_greybox_geometry()
+	_build_savanna_hills()
+	_build_ground_and_markings()
+	_build_perimeter_fence()
+	_build_range_lane()
+	_build_ops_zone()
+	_build_helipad_and_chopper()
+	_build_south_gate_and_trucks()
+	_build_watchtower()
+	_build_plains_vegetation()
 	_build_range_targets()
 	_build_fx_pools()
 	_spawn_player_and_controls()
@@ -81,6 +105,11 @@ func _process(delta: float) -> void:
 			_puff_nodes[1].visible = false
 	elif _fx_active:
 		_update_fx_pools(delta)
+	if _beacon_mesh != null:
+		_beacon_timer += delta
+		if _beacon_timer >= BEACON_INTERVAL:
+			_beacon_timer -= BEACON_INTERVAL
+			_beacon_mesh.visible = not _beacon_mesh.visible
 	_hud_timer += delta
 	if _hud_timer >= 0.25:
 		_hud_timer = 0.0
@@ -88,18 +117,41 @@ func _process(delta: float) -> void:
 
 
 func _init_materials() -> void:
-	_mat_floor = _make_mat(Color(0.29, 0.30, 0.28), 0.94)
-	_mat_wall = _make_mat(Color(0.50, 0.50, 0.47), 0.90)
-	_mat_mantle = _make_mat(Color(0.76, 0.56, 0.24), 0.85)
-	_mat_slide = _make_mat(Color(0.30, 0.46, 0.58), 0.86)
-	_mat_ramp = _make_mat(Color(0.39, 0.39, 0.36), 0.88)
-	_mat_marker = _make_mat(Color(0.78, 0.78, 0.74), 0.92)
-	_mat_mountain = _make_mat(Color(0.28, 0.29, 0.32), 0.96)
-	_mat_mountain.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_mat_track = _make_mat(Color(0.16, 0.17, 0.18), 0.90)
+	_mat_plain = _make_mat(Color(0.486, 0.361, 0.251), 0.96)
+	_mat_apron = _make_mat(Color(0.439, 0.431, 0.408), 0.93)
+	_mat_berm = _make_mat(Color(0.576, 0.439, 0.302), 0.96)
+	_mat_tan = _make_mat(Color(0.761, 0.671, 0.518), 0.88)
+	_mat_tent = _make_mat(Color(0.824, 0.773, 0.659), 0.92)
+	_mat_steel = _make_mat(Color(0.239, 0.259, 0.278), 0.78)
+	_mat_olive = _make_mat(Color(0.310, 0.341, 0.231), 0.88)
+	_mat_glass = _make_mat(Color(0.102, 0.141, 0.180), 0.25)
+	_mat_solar = _make_mat(Color(0.110, 0.180, 0.298), 0.30)
+	_mat_solar.metallic = 0.55
+	_mat_white = _make_mat(Color(0.878, 0.871, 0.831), 0.90)
+	_mat_rust = _make_mat(Color(0.659, 0.251, 0.180), 0.82)
+	_mat_hill = _make_mat(Color(0.522, 0.471, 0.361), 0.97)
+	_mat_hill.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mat_foliage = _make_mat(Color(0.369, 0.376, 0.235), 0.95)
+	_mat_beacon = _make_mat(Color(1.0, 0.18, 0.12), 1.0, true)
 	_mat_tracer = _make_mat(Color(1.0, 0.90, 0.58), 1.0, true)
-	_mat_puff_world = _make_mat(Color(0.84, 0.82, 0.76), 1.0, true)
+	_mat_puff_world = _make_mat(Color(0.84, 0.80, 0.72), 1.0, true)
 	_mat_puff_target = _make_mat(Color(1.0, 0.74, 0.24), 1.0, true)
+
+	_cyl_drum = CylinderMesh.new()
+	_cyl_drum.top_radius = 0.30
+	_cyl_drum.bottom_radius = 0.30
+	_cyl_drum.height = 0.94
+	_cyl_drum.radial_segments = 10
+	_cyl_wheel = CylinderMesh.new()
+	_cyl_wheel.top_radius = 0.48
+	_cyl_wheel.bottom_radius = 0.48
+	_cyl_wheel.height = 0.34
+	_cyl_wheel.radial_segments = 10
+	_cyl_dish = CylinderMesh.new()
+	_cyl_dish.top_radius = 1.45
+	_cyl_dish.bottom_radius = 0.26
+	_cyl_dish.height = 0.48
+	_cyl_dish.radial_segments = 8
 
 
 func _make_mat(col: Color, rough: float, unshaded: bool = false) -> StandardMaterial3D:
@@ -122,41 +174,41 @@ func _build_lighting_and_sky() -> void:
 		sky.sky_material = sm
 	else:
 		var fallback: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
-		fallback.sky_top_color = Color(0.18, 0.31, 0.45)
-		fallback.sky_horizon_color = Color(0.91, 0.74, 0.52)
-		fallback.ground_bottom_color = Color(0.28, 0.25, 0.21)
+		fallback.sky_top_color = Color(0.176, 0.357, 0.541)
+		fallback.sky_horizon_color = Color(0.875, 0.773, 0.616)
+		fallback.ground_bottom_color = Color(0.420, 0.325, 0.231)
 		sky.sky_material = fallback
 
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_SKY
-	_env.background_color = Color(0.46, 0.56, 0.66)
+	_env.background_color = Color(0.58, 0.60, 0.54)
 	_env.sky = sky
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	_env.ambient_light_energy = 0.72
+	_env.ambient_light_energy = 0.78
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
-	_env.tonemap_exposure = 1.02
+	_env.tonemap_exposure = 1.0
 	_env.fog_enabled = true
 	_env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
-	_env.fog_density = 0.0065
+	_env.fog_density = 0.0042
 	_env.fog_aerial_perspective = 1.0
 	var world_env: WorldEnvironment = WorldEnvironment.new()
 	world_env.environment = _env
 	add_child(world_env)
 
 	_sun = DirectionalLight3D.new()
-	_sun.light_color = Color(1.0, 0.85, 0.68)
-	_sun.light_energy = 2.3
+	_sun.light_color = Color(1.0, 0.90, 0.74)
+	_sun.light_energy = 2.4
 	_sun.light_angular_distance = 0.8
-	_sun.rotation_degrees = Vector3(-26.0, -52.0, 0.0)
+	_sun.rotation_degrees = Vector3(-28.0, -48.0, 0.0)
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = 55.0
+	_sun.directional_shadow_max_distance = 60.0
 	add_child(_sun)
 
 
-func _build_mountain_ring() -> void:
-	const SEGS: int = 44
-	const BASE_Y: float = -6.0
+func _build_savanna_hills() -> void:
+	const SEGS: int = 48
+	const BASE_Y: float = -4.0
 	var st: SurfaceTool = SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	st.set_smooth_group(-1)
@@ -164,8 +216,11 @@ func _build_mountain_ring() -> void:
 	var peak_pts: Array[Vector3] = []
 	for i: int in range(SEGS):
 		var a: float = TAU * float(i) / float(SEGS)
-		var r: float = 114.0 + 11.0 * sin(a * 5.0 + 0.4) + 7.0 * cos(a * 11.0 - 0.8)
-		var h: float = 28.0 + 10.0 * sin(a * 7.0 + 1.1) + 5.0 * absf(cos(a * 13.0))
+		var r: float = 157.0 + 18.0 * sin(a * 3.0 + 0.5) + 9.0 * cos(a * 7.0 - 0.9)
+		var raw_h: float = 16.5 + 7.5 * sin(a * 4.0 + 0.8) + 4.5 * sin(a * 9.0 - 0.3)
+		var h: float = clampf(raw_h, 8.0, 26.0)
+		if h > 22.0:
+			h = lerpf(h, 23.0, 0.55)
 		base_pts.append(Vector3(cos(a) * r, BASE_Y, sin(a) * r))
 		peak_pts.append(Vector3(cos(a) * r, h, sin(a) * r))
 	for i: int in range(SEGS):
@@ -177,67 +232,310 @@ func _build_mountain_ring() -> void:
 		st.add_vertex(peak_pts[j])
 		st.add_vertex(base_pts[j])
 	st.generate_normals()
-	var ring: MeshInstance3D = MeshInstance3D.new()
-	ring.mesh = st.commit()
-	ring.material_override = _mat_mountain
-	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(ring)
+	var hills: MeshInstance3D = MeshInstance3D.new()
+	hills.mesh = st.commit()
+	hills.material_override = _mat_hill
+	hills.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(hills)
 
 
-func _build_greybox_geometry() -> void:
-	_add_box(Vector3(0.0, -0.5, 0.0), Vector3(64.0, 1.0, 64.0), _mat_floor, false)
-	_add_box(Vector3(0.0, 1.8, -32.0), Vector3(64.0, 3.6, 1.0), _mat_wall)
-	_add_box(Vector3(0.0, 1.8, 32.0), Vector3(64.0, 3.6, 1.0), _mat_wall)
-	_add_box(Vector3(-32.0, 1.8, 0.0), Vector3(1.0, 3.6, 64.0), _mat_wall)
-	_add_box(Vector3(32.0, 1.8, 0.0), Vector3(1.0, 3.6, 64.0), _mat_wall)
+func _build_ground_and_markings() -> void:
+	# Outer dry murram plain: top strictly at y = 0.0 (collide = true, cast_shadow = OFF).
+	_add_box(Vector3(0.0, -0.5, 0.0), Vector3(280.0, 1.0, 280.0), _mat_plain, false, true)
+	# Level 1 concrete pads / gravel apron (top y = 0.015, non-overlapping X/Z regions).
+	_add_pad(Vector3(-17.5, PAD_CENTER_Y, 1.5), Vector3(22.0, PAD_THICKNESS, 56.0), _mat_apron)
+	_add_pad(Vector3(11.0, PAD_CENTER_Y, 25.5), Vector3(35.0, PAD_THICKNESS, 12.0), _mat_apron)
+	_add_pad(Vector3(18.5, PAD_CENTER_Y, -4.0), Vector3(16.0, PAD_THICKNESS, 22.0), _mat_apron)
+	_add_pad(Vector3(1.0, PAD_CENTER_Y, 76.0), Vector3(11.0, PAD_THICKNESS, 88.0), _mat_berm)
 
-	_add_box(Vector3(-4.5, 0.35, 11.0), Vector3(3.6, 0.70, 0.65), _mat_mantle)
-	_add_box(Vector3(0.0, 0.50, 9.5), Vector3(3.6, 1.00, 0.65), _mat_mantle)
-	_add_box(Vector3(4.5, 0.625, 8.0), Vector3(3.6, 1.25, 0.65), _mat_mantle)
-	_add_box(Vector3(0.0, 0.725, 2.5), Vector3(4.2, 1.45, 0.90), _mat_mantle)
-	_add_box(Vector3(7.5, 1.20, 2.0), Vector3(3.2, 2.40, 0.80), _mat_wall)
+	# Level 2 painted markings (top y = 0.032, zero coplanar overlap with pads or ground).
+	for dist_z: float in [11.5, 1.5, -8.5, -18.5]:
+		_add_stripe(Vector3(-1.5, STRIPE_CENTER_Y, dist_z), Vector3(10.0, STRIPE_THICKNESS, 0.16), _mat_white)
+	# Helipad white border + H.
+	_add_stripe(Vector3(18.5, STRIPE_CENTER_Y, -14.2), Vector3(14.6, STRIPE_THICKNESS, 0.24), _mat_white)
+	_add_stripe(Vector3(18.5, STRIPE_CENTER_Y, 6.2), Vector3(14.6, STRIPE_THICKNESS, 0.24), _mat_white)
+	_add_stripe(Vector3(11.3, STRIPE_CENTER_Y, -4.0), Vector3(0.24, STRIPE_THICKNESS, 20.1), _mat_white)
+	_add_stripe(Vector3(25.7, STRIPE_CENTER_Y, -4.0), Vector3(0.24, STRIPE_THICKNESS, 20.1), _mat_white)
+	_add_stripe(Vector3(16.5, STRIPE_CENTER_Y, -4.0), Vector3(0.55, STRIPE_THICKNESS, 5.4), _mat_white)
+	_add_stripe(Vector3(20.5, STRIPE_CENTER_Y, -4.0), Vector3(0.55, STRIPE_THICKNESS, 5.4), _mat_white)
+	_add_stripe(Vector3(18.5, STRIPE_CENTER_Y, -4.0), Vector3(3.40, STRIPE_THICKNESS, 0.55), _mat_white)
+	# West parking bay stripes (2 truck bays) + East empty reserved bay.
+	for bx: float in [-18.75, -13.25, -7.75, 7.4, 12.6]:
+		_add_stripe(Vector3(bx, STRIPE_CENTER_Y, 25.5), Vector3(0.18, STRIPE_THICKNESS, 6.6), _mat_white)
+	_add_stripe(Vector3(-13.25, STRIPE_CENTER_Y, 22.1), Vector3(11.18, STRIPE_THICKNESS, 0.18), _mat_white)
+	_add_stripe(Vector3(10.0, STRIPE_CENTER_Y, 22.1), Vector3(5.38, STRIPE_THICKNESS, 0.18), _mat_white)
 
-	_add_box(Vector3(-12.5, 1.20, 8.0), Vector3(0.6, 2.40, 0.6), _mat_wall)
-	_add_box(Vector3(-7.5, 1.20, 8.0), Vector3(0.6, 2.40, 0.6), _mat_wall)
-	_add_box(Vector3(-10.0, 1.78, 8.0), Vector3(5.66, 1.00, 0.90), _mat_slide)
-	_add_box(Vector3(-12.5, 1.20, -2.5), Vector3(0.6, 2.40, 5.5), _mat_wall)
-	_add_box(Vector3(-7.5, 1.20, -2.5), Vector3(0.6, 2.40, 5.5), _mat_wall)
-	_add_box(Vector3(-10.0, 1.66, -2.5), Vector3(5.66, 0.76, 5.56), _mat_slide)
 
-	_add_ramp(12.0, 9.0, 1.0, 2.40, 3.6, 0.30, _mat_ramp)
-	_add_box(Vector3(12.0, 1.20, -3.0), Vector3(8.0, 2.40, 8.0), _mat_wall)
-	_add_box(Vector3(8.25, 2.85, -3.0), Vector3(0.50, 0.90, 5.6), _mat_mantle)
-	_add_box(Vector3(18.0, 0.55, -2.0), Vector3(2.8, 1.10, 2.8), _mat_mantle)
-	_add_box(Vector3(18.0, 1.10, -5.2), Vector3(2.8, 2.20, 2.8), _mat_mantle)
+func _build_perimeter_fence() -> void:
+	_add_fence_run(Vector3(-30.0, 0.0, -32.0), Vector3(30.0, 0.0, -32.0), 1.0)
+	_add_fence_run(Vector3(-30.0, 0.0, -32.0), Vector3(-30.0, 0.0, 32.0), -1.0)
+	_add_fence_run(Vector3(30.0, 0.0, -32.0), Vector3(30.0, 0.0, 32.0), 1.0)
+	_add_fence_run(Vector3(-30.0, 0.0, 32.0), Vector3(-3.5, 0.0, 32.0), -1.0)
+	_add_fence_run(Vector3(5.5, 0.0, 32.0), Vector3(30.0, 0.0, 32.0), -1.0)
 
-	_add_box(Vector3(-20.0, 1.30, 6.0), Vector3(2.5, 2.60, 6.0), _mat_wall)
-	_add_box(Vector3(-20.0, 1.30, -10.0), Vector3(6.0, 2.60, 2.5), _mat_wall)
-	_add_box(Vector3(21.0, 1.30, 8.0), Vector3(2.5, 2.60, 6.0), _mat_wall)
-	_add_box(Vector3(0.0, 0.65, -14.0), Vector3(4.5, 1.30, 1.8), _mat_mantle)
-	_add_box(Vector3(-4.0, 0.55, -19.0), Vector3(2.0, 1.10, 4.4), _mat_mantle)
-	_add_box(Vector3(6.0, 0.95, -21.0), Vector3(6.0, 1.90, 2.4), _mat_wall)
 
-	for dist: int in [10, 20, 30, 40, 50]:
-		var z_pos: float = 22.0 - float(dist)
-		if z_pos > -31.0:
-			_add_box(Vector3(0.0, 0.015, z_pos), Vector3(12.0, 0.03, 0.18), _mat_marker, false, false)
+func _add_fence_run(p0: Vector3, p1: Vector3, out_sign: float) -> void:
+	var diff: Vector3 = p1 - p0
+	var length: float = diff.length()
+	var mid: Vector3 = (p0 + p1) * 0.5
+	var yaw: float = atan2(diff.x, diff.z)
+	var out_dir: Vector3 = Vector3(cos(yaw), 0.0, -sin(yaw)) * out_sign
+	# Concrete curb + invisible full-height collision barrier on layer 1.
+	_add_box_rot(mid + Vector3(0.0, 0.15, 0.0), Vector3(0.24, 0.30, length), _mat_apron, Vector3(0.0, yaw, 0.0), false, true)
+	_add_collider_only(mid + Vector3(0.0, 1.35, 0.0), Vector3(0.22, 2.70, length), Vector3(0.0, yaw, 0.0))
+	# 3 thin horizontal steel rails + angled top barbed-wire stringer.
+	for ry: float in [0.85, 1.50, 2.15]:
+		_add_box_rot(mid + Vector3(0.0, ry, 0.0), Vector3(0.05, 0.04, length), _mat_steel, Vector3(0.0, yaw, 0.0), false, false)
+	_add_box_rot(mid + out_dir * 0.24 + Vector3(0.0, 2.66, 0.0), Vector3(0.04, 0.04, length), _mat_steel, Vector3(0.0, yaw, 0.0), false, false)
+	var count: int = maxi(1, int(ceilf(length / 6.0)))
+	for i: int in range(count + 1):
+		var t: float = float(i) / float(count)
+		var pos: Vector3 = p0.lerp(p1, t)
+		_add_box_rot(pos + Vector3(0.0, 1.30, 0.0), Vector3(0.10, 2.60, 0.10), _mat_steel, Vector3(0.0, yaw, 0.0), false, false)
+		_add_box_rot(pos + out_dir * 0.14 + Vector3(0.0, 2.58, 0.0), Vector3(0.38, 0.05, 0.05), _mat_steel, Vector3(0.0, yaw, 0.60 * out_sign), false, false)
+
+
+func _build_range_lane() -> void:
+	# Open-ended arched Shooting Tent at (-1.0, 0.0, 16.5); clear center walkway x in [-2.0, 1.5].
+	var cx: float = -1.0
+	var cz: float = 16.5
+	for sx: float in [-5.9, 3.9]:
+		for sz: float in [14.2, 16.5, 18.8]:
+			_add_box(Vector3(sx, 1.28, sz), Vector3(0.14, 2.56, 0.14), _mat_steel, false, true)
+	const SEGS: int = 6
+	for i: int in range(SEGS):
+		var u0: float = float(i) / float(SEGS)
+		var u1: float = float(i + 1) / float(SEGS)
+		var x0: float = lerpf(-6.1, 4.1, u0)
+		var x1: float = lerpf(-6.1, 4.1, u1)
+		var y0: float = 2.55 + sin(u0 * PI) * 1.05
+		var y1: float = 2.55 + sin(u1 * PI) * 1.05
+		var dx: float = x1 - x0
+		var dy: float = y1 - y0
+		var seg_w: float = sqrt(dx * dx + dy * dy) + 0.06
+		var roll: float = atan2(dy, dx)
+		_add_box_rot(Vector3((x0 + x1) * 0.5, (y0 + y1) * 0.5, cz), Vector3(seg_w, 0.10, 5.2), _mat_tent, Vector3(0.0, 0.0, roll), true, false)
+	for rz: float in [14.2, 16.5, 18.8]:
+		_add_box(Vector3(cx, 3.46, rz), Vector3(10.0, 0.10, 0.10), _mat_steel, false, false)
+	# Sandbag shooting benches (0.95 m tall, mantleable) on left/right edges only.
+	_add_box(Vector3(-4.0, 0.475, 16.5), Vector3(3.2, 0.95, 1.0), _mat_berm, false, true)
+	_add_box(Vector3(2.8, 0.475, 16.5), Vector3(2.0, 0.95, 1.0), _mat_berm, false, true)
+
+	# Tall dirt bullet backstop berm at (-4.0, 0.0, -28.5).
+	_add_box(Vector3(-4.0, 2.1, -29.2), Vector3(24.0, 4.2, 2.8), _mat_berm, true, true)
+	_add_ramp(-4.0, -24.4, -27.8, 4.2, 24.0, 0.45, _mat_berm, true)
+
+	# Tactical duck-under slide rack along west lane edge at (-12.0, 0.0, 6.5): 1.28 m clearance.
+	_add_box(Vector3(-14.2, 1.02, 6.5), Vector3(0.36, 2.04, 0.48), _mat_steel, false, true)
+	_add_box(Vector3(-9.8, 1.02, 6.5), Vector3(0.36, 2.04, 0.48), _mat_steel, false, true)
+	_add_box(Vector3(-12.0, 1.66, 6.5), Vector3(4.80, 0.76, 0.95), _mat_steel, false, true)
+
+	# Low sandbag cover wall in front of static target (1.5, 0.0, -14.5).
+	_add_box(Vector3(1.5, 0.525, -13.2), Vector3(3.0, 1.05, 0.55), _mat_berm, true, true)
+	# 2.0 m stacked ammo/supply container supporting elevated target at (4.5, 2.0, -18.0).
+	_add_box(Vector3(4.5, 1.0, -18.0), Vector3(3.2, 2.0, 2.2), _mat_olive, true, true)
+	_add_box(Vector3(4.5, 1.92, -18.0), Vector3(3.28, 0.16, 2.28), _mat_tan, false, false)
+
+
+func _build_ops_zone() -> void:
+	_build_solar_building(Vector3(-22.0, 0.0, -10.0), Vector3(8.5, 3.2, 11.0))
+	_build_solar_building(Vector3(-22.0, 0.0, 6.0), Vector3(8.5, 3.2, 10.0))
+
+	# AI / Comms Array at (-21.0, 0.0, -20.5): 14 m tapered mast + blinking red beacon.
+	var base: Vector3 = Vector3(-21.0, 0.0, -20.5)
+	_add_box(base + Vector3(0.0, 0.15, 0.0), Vector3(3.2, 0.30, 3.2), _mat_apron, false, true)
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			var tilt_x: float = sz * 0.048
+			var tilt_z: float = -sx * 0.048
+			_add_box_rot(base + Vector3(sx * 0.62, 7.3, sz * 0.62), Vector3(0.11, 14.1, 0.11), _mat_steel, Vector3(tilt_x, 0.0, tilt_z), false, false)
+	for tier: int in range(4):
+		var ty: float = 3.2 + float(tier) * 3.1
+		var w: float = lerpf(1.70, 0.68, float(tier) / 3.0)
+		_add_box(base + Vector3(0.0, ty, w * 0.5), Vector3(w, 0.08, 0.08), _mat_steel, false, false)
+		_add_box(base + Vector3(0.0, ty, -w * 0.5), Vector3(w, 0.08, 0.08), _mat_steel, false, false)
+		_add_box(base + Vector3(w * 0.5, ty, 0.0), Vector3(0.08, 0.08, w), _mat_steel, false, false)
+		_add_box(base + Vector3(-w * 0.5, ty, 0.0), Vector3(0.08, 0.08, w), _mat_steel, false, false)
+	_beacon_mesh = _add_box(base + Vector3(0.0, 14.55, 0.0), Vector3(0.28, 0.28, 0.28), _mat_beacon, false, false)
+
+	# White low-poly satellite dish on tripod at (-24.8, 0.0, -19.5).
+	var dish_pos: Vector3 = Vector3(-24.8, 0.0, -19.5)
+	for k: int in range(3):
+		var a: float = TAU * float(k) / 3.0
+		_add_box_rot(dish_pos + Vector3(cos(a) * 0.48, 0.90, sin(a) * 0.48), Vector3(0.09, 1.95, 0.09), _mat_steel, Vector3(sin(a) * 0.28, 0.0, -cos(a) * 0.28), false, false)
+	_add_mesh(_cyl_dish, dish_pos + Vector3(0.0, 2.05, 0.0), _mat_white, Vector3(-0.62, 0.45, 0.0), false)
+
+	# Olive-green AI uplink cabinet + 3 thin whip antennas at (-18.2, 0.0, -19.5).
+	_add_box(Vector3(-18.2, 0.90, -19.5), Vector3(1.4, 1.80, 0.90), _mat_olive, false, true)
+	for ax: float in [-0.42, 0.0, 0.42]:
+		_add_box(Vector3(-18.2 + ax, 3.0, -19.5), Vector3(0.04, 2.40, 0.04), _mat_steel, false, false)
+
+	# Field Gear Tent at (-21.5, 0.0, 19.0) (6.5 x 2.9 x 5.2 m).
+	var tx: float = -21.5
+	var tz: float = 19.0
+	for sx: float in [-3.15, 3.15]:
+		for sz: float in [-2.5, 2.5]:
+			_add_box(Vector3(tx + sx, 1.10, tz + sz), Vector3(0.14, 2.20, 0.14), _mat_steel, false, true)
+	_add_box_rot(Vector3(tx - 1.65, 2.52, tz), Vector3(3.55, 0.12, 5.4), _mat_tent, Vector3(0.0, 0.0, 0.24), true, false)
+	_add_box_rot(Vector3(tx + 1.65, 2.52, tz), Vector3(3.55, 0.12, 5.4), _mat_tent, Vector3(0.0, 0.0, -0.24), true, false)
+
+
+func _build_solar_building(origin: Vector3, sz: Vector3) -> void:
+	var c: Vector3 = origin + Vector3(0.0, sz.y * 0.5, 0.0)
+	_add_box(c, sz, _mat_tan, true, true)
+	_add_box(origin + Vector3(0.0, sz.y + 0.10, 0.0), Vector3(sz.x + 0.16, 0.20, sz.z + 0.16), _mat_tan, false, false)
+	# Tinted window strips proud of walls (no Z-fighting).
+	_add_box(origin + Vector3(sz.x * 0.5 + 0.04, 1.95, -sz.z * 0.24), Vector3(0.08, 0.85, 2.8), _mat_glass, false, false)
+	_add_box(origin + Vector3(sz.x * 0.5 + 0.04, 1.95, sz.z * 0.28), Vector3(0.08, 0.85, 2.4), _mat_glass, false, false)
+	_add_box(origin + Vector3(0.0, 1.95, sz.z * 0.5 + 0.04), Vector3(3.8, 0.85, 0.08), _mat_glass, false, false)
+	_add_box(origin + Vector3(0.0, 1.95, -sz.z * 0.5 - 0.04), Vector3(3.8, 0.85, 0.08), _mat_glass, false, false)
+	# East entry stoop + overhead awning + side AC units.
+	_add_box(origin + Vector3(sz.x * 0.5 + 0.80, 0.18, 0.2), Vector3(1.6, 0.36, 2.4), _mat_apron, false, true)
+	_add_box(origin + Vector3(sz.x * 0.5 + 0.72, 2.62, 0.2), Vector3(1.45, 0.10, 2.5), _mat_steel, false, false)
+	for az: float in [-2.4, 2.4]:
+		_add_box(origin + Vector3(-sz.x * 0.5 - 0.32, 1.50, az), Vector3(0.64, 0.85, 1.1), _mat_steel, false, false)
+	# Angled roof solar panel arrays (2 rows, cast_shadow = OFF).
+	for sx: float in [-1.85, 1.85]:
+		_add_box_rot(origin + Vector3(sx, sz.y + 0.56, 0.0), Vector3(2.8, 0.08, sz.z - 2.0), _mat_solar, Vector3(0.0, 0.0, -0.26), false, false)
+
+
+func _build_helipad_and_chopper() -> void:
+	# Walkable Twin-Rotor Transport Helicopter (Chinook silhouette) facing North (-Z).
+	var cx: float = 18.5
+	var cz: float = -4.5
+	# Hollow walkable cargo bay: floor top = 0.72, clear height = 2.50, width = 3.2, length = 10.5.
+	_add_box(Vector3(cx, 0.60, cz), Vector3(3.2, 0.24, 10.5), _mat_olive, true, true)
+	_add_box(Vector3(cx - 1.51, 1.97, cz), Vector3(0.18, 2.50, 10.5), _mat_olive, true, true)
+	_add_box(Vector3(cx + 1.51, 1.97, cz), Vector3(0.18, 2.50, 10.5), _mat_olive, true, true)
+	_add_box(Vector3(cx, 3.31, cz), Vector3(3.2, 0.18, 10.5), _mat_olive, true, true)
+	_add_box(Vector3(cx, 1.97, cz - 5.16), Vector3(3.2, 2.50, 0.18), _mat_olive, true, true)
+	# Nose cockpit + dark windshield.
+	_add_box(Vector3(cx, 1.48, cz - 6.20), Vector3(2.6, 1.96, 1.90), _mat_olive, true, true)
+	_add_box_rot(Vector3(cx, 2.15, cz - 7.22), Vector3(2.2, 0.90, 0.16), _mat_glass, Vector3(-0.38, 0.0, 0.0), false, false)
+	# Side sponsons + landing wheels.
+	for sx: float in [-1.85, 1.85]:
+		_add_box(Vector3(cx + sx, 0.88, cz - 0.8), Vector3(0.60, 0.64, 7.6), _mat_olive, false, true)
+		for wz: float in [-3.4, 2.2]:
+			_add_mesh(_cyl_wheel, Vector3(cx + sx * 0.96, 0.48, cz + wz), _mat_steel, Vector3(0.0, 0.0, PI * 0.5), false)
+	# Twin rotor pylons + flat overhead rotor blades (cast_shadow = OFF).
+	for pz: float in [-5.1, 4.6]:
+		_add_box(Vector3(cx, 3.92, cz + pz), Vector3(1.15, 1.16, 1.75), _mat_olive, true, false)
+		for ry: float in [0.0, PI * 0.5]:
+			_add_box_rot(Vector3(cx, 4.60, cz + pz), Vector3(11.4, 0.07, 0.36), _mat_steel, Vector3(0.0, ry + 0.32, 0.0), false, false)
+	# Flush walkable open rear cargo ramp: (18.5, 0.0, 4.8) -> (18.5, 0.72, 0.75).
+	_add_ramp(cx, 4.8, 0.75, 0.72, 2.84, 0.16, _mat_olive, true)
+
+	# Stacked olive ammo crates + rust fuel drums (cast_shadow = OFF).
+	for group_pos: Vector3 in [Vector3(10.5, 0.0, -14.0), Vector3(10.5, 0.0, 4.0)]:
+		_add_box(group_pos + Vector3(0.0, 0.48, 0.0), Vector3(1.5, 0.96, 1.1), _mat_olive, false, true)
+		_add_box(group_pos + Vector3(0.3, 1.24, 0.0), Vector3(0.95, 0.56, 0.85), _mat_olive, false, true)
+		for dz: float in [-1.25, 1.25]:
+			_add_mesh(_cyl_drum, group_pos + Vector3(-0.35, 0.47, dz), _mat_rust, Vector3.ZERO, false, true)
+
+
+func _build_south_gate_and_trucks() -> void:
+	# Guard booth + flanking Hesco wings + raised red/white drop-bar arm at gate x in [-3.5, 5.5].
+	_add_box(Vector3(-5.2, 1.25, 30.5), Vector3(2.3, 2.5, 2.3), _mat_tan, true, true)
+	_add_box(Vector3(-5.2, 2.58, 30.5), Vector3(2.65, 0.18, 2.65), _mat_steel, false, false)
+	_add_box(Vector3(-4.01, 1.65, 30.5), Vector3(0.08, 0.80, 1.5), _mat_glass, false, false)
+	_add_box(Vector3(-8.0, 0.65, 30.8), Vector3(4.2, 1.30, 1.0), _mat_berm, true, true)
+	_add_box(Vector3(7.8, 0.65, 30.8), Vector3(4.2, 1.30, 1.0), _mat_berm, true, true)
+	_add_box(Vector3(-3.3, 0.62, 32.0), Vector3(0.28, 1.24, 0.28), _mat_steel, false, true)
+	var arm_pivot: Node3D = Node3D.new()
+	arm_pivot.position = Vector3(-3.3, 1.08, 32.0)
+	arm_pivot.rotation.z = 0.66
+	add_child(arm_pivot)
+	for i: int in range(6):
+		var seg: MeshInstance3D = MeshInstance3D.new()
+		var bm: BoxMesh = BoxMesh.new()
+		bm.size = Vector3(1.22, 0.11, 0.11)
+		seg.mesh = bm
+		seg.material_override = _mat_rust if (i % 2 == 0) else _mat_white
+		seg.position = Vector3(0.62 + float(i) * 1.22, 0.0, 0.0)
+		seg.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		arm_pivot.add_child(seg)
+
+	# 2 armored trucks in west striped bays (facing North -Z).
+	_build_armored_truck(Vector3(-16.0, 0.0, 25.5))
+	_build_armored_truck(Vector3(-10.5, 0.0, 25.5))
+
+
+func _build_armored_truck(pos: Vector3) -> void:
+	_add_box(pos + Vector3(0.0, 0.90, 0.0), Vector3(2.30, 0.86, 4.90), _mat_tan, true, true)
+	_add_box(pos + Vector3(0.0, 1.72, 0.35), Vector3(2.12, 0.82, 2.55), _mat_tan, true, true)
+	_add_box_rot(pos + Vector3(0.0, 1.72, -0.96), Vector3(1.88, 0.62, 0.10), _mat_glass, Vector3(-0.24, 0.0, 0.0), false, false)
+	_add_box(pos + Vector3(0.0, 1.72, 0.35), Vector3(2.18, 0.44, 1.85), _mat_glass, false, false)
+	_add_box(pos + Vector3(0.0, 2.34, 0.25), Vector3(0.76, 0.42, 0.76), _mat_olive, false, false)
+	_add_box(pos + Vector3(0.0, 2.38, -0.45), Vector3(0.10, 0.10, 0.95), _mat_steel, false, false)
+	for wx: float in [-1.18, 1.18]:
+		for wz: float in [-1.62, 1.62]:
+			_add_mesh(_cyl_wheel, pos + Vector3(wx, 0.48, wz), _mat_steel, Vector3(0.0, 0.0, PI * 0.5), false)
+
+
+func _build_watchtower() -> void:
+	var tx: float = 24.5
+	var tz: float = 24.0
+	# 4.0 x 4.0 m deck top y = 3.2 m + 4 steel corner legs + corrugated roof at y = 5.6 m.
+	_add_box(Vector3(tx, 3.08, tz), Vector3(4.0, 0.24, 4.0), _mat_apron, true, true)
+	for sx: float in [-1.85, 1.85]:
+		for sz: float in [-1.85, 1.85]:
+			_add_box(Vector3(tx + sx, 2.80, tz + sz), Vector3(0.22, 5.60, 0.22), _mat_steel, false, true)
+	_add_box(Vector3(tx, 5.68, tz), Vector3(4.8, 0.18, 4.8), _mat_tan, true, false)
+	# 0.95 m parapet walls on South, East, West edges (North entry edge open).
+	_add_box(Vector3(tx, 3.675, tz + 1.91), Vector3(4.0, 0.95, 0.18), _mat_tan, true, true)
+	_add_box(Vector3(tx - 1.91, 3.675, tz), Vector3(0.18, 0.95, 4.0), _mat_tan, true, true)
+	_add_box(Vector3(tx + 1.91, 3.675, tz), Vector3(0.18, 0.95, 4.0), _mat_tan, true, true)
+	# Flush walkable ramp rising from (24.5, 0.0, 13.0) to (24.5, 3.2, 22.0).
+	_add_ramp(tx, 13.0, 22.0, 3.2, 2.2, 0.22, _mat_apron, true)
+
+
+func _build_plains_vegetation() -> void:
+	# 8 flat-topped acacia trees strictly outside fence (38–82 m), cast_shadow = OFF.
+	var trees: Array[Vector3] = [
+		Vector3(-44.0, 0.0, -28.0), Vector3(-52.0, 0.0, 8.0),
+		Vector3(-38.0, 0.0, 44.0), Vector3(42.0, 0.0, -22.0),
+		Vector3(56.0, 0.0, 14.0), Vector3(40.0, 0.0, 48.0),
+		Vector3(-18.0, 0.0, -52.0), Vector3(24.0, 0.0, -58.0),
+	]
+	for p: Vector3 in trees:
+		_add_box_rot(p + Vector3(0.18, 2.3, 0.0), Vector3(0.42, 4.8, 0.42), _mat_berm, Vector3(0.06, 0.0, -0.09), false, false)
+		_add_box(p + Vector3(0.35, 4.7, 0.15), Vector3(6.8, 0.65, 5.2), _mat_foliage, false, false)
+		_add_box(p + Vector3(-1.4, 5.25, -0.8), Vector3(4.2, 0.50, 3.4), _mat_foliage, false, false)
+
+	# 14 low dry scrub bush clusters outside fence (34–78 m), cast_shadow = OFF.
+	var shrubs: Array[Vector3] = [
+		Vector3(-36.0, 0.0, -14.0), Vector3(-42.0, 0.0, 24.0), Vector3(-28.0, 0.0, 42.0),
+		Vector3(-14.0, 0.0, 46.0), Vector3(14.0, 0.0, 44.0), Vector3(34.0, 0.0, 36.0),
+		Vector3(40.0, 0.0, 2.0), Vector3(38.0, 0.0, -34.0), Vector3(16.0, 0.0, -44.0),
+		Vector3(-4.0, 0.0, -42.0), Vector3(-34.0, 0.0, -38.0), Vector3(-62.0, 0.0, -10.0),
+		Vector3(58.0, 0.0, -36.0), Vector3(64.0, 0.0, 28.0),
+	]
+	for idx: int in range(shrubs.size()):
+		var p: Vector3 = shrubs[idx]
+		var mat_b: StandardMaterial3D = _mat_foliage if (idx % 3 != 0) else _mat_berm
+		_add_box(p + Vector3(0.0, 0.42, 0.0), Vector3(1.8, 0.84, 1.5), mat_b, false, false)
+		_add_box(p + Vector3(0.85, 0.30, 0.45), Vector3(1.1, 0.60, 1.0), _mat_foliage, false, false)
 
 
 func _build_range_targets() -> void:
-	for pos: Vector3 in [Vector3(-2.4, 0.0, 12.0), Vector3(2.8, 0.0, 2.0), Vector3(-5.0, 0.0, -8.0), Vector3(3.5, 0.0, -18.0), Vector3(0.0, 0.0, -15.4), Vector3(10.2, 2.4, -3.0)]:
+	var statics: Array[Vector3] = [
+		Vector3(-3.5, 0.0, 8.5), Vector3(2.5, 0.0, 2.0), Vector3(-6.0, 0.0, -9.0),
+		Vector3(1.5, 0.0, -14.5), Vector3(-2.5, 0.0, -21.0), Vector3(4.5, 2.0, -18.0),
+	]
+	for pos: Vector3 in statics:
 		var target: Node3D = RangeTargetScript.new()
 		target.position = pos
 		add_child(target)
 
 	var movers: Array[Array] = [
-		[Vector3(-5.0, 0.0, 4.8), 1.7, 1.1, 0.0],
-		[Vector3(0.0, 0.0, -5.5), 3.0, 1.45, 1.1],
-		[Vector3(-9.5, 0.0, -16.0), 3.2, 1.75, 2.2],
+		[Vector3(-4.0, 0.0, 4.5), 2.0, 1.1, 0.0],
+		[Vector3(-2.5, 0.0, -5.5), 3.2, 1.45, 1.1],
+		[Vector3(-7.5, 0.0, -17.5), 3.0, 1.75, 2.2],
 	]
 	for cfg: Array in movers:
 		var pos: Vector3 = cfg[0] as Vector3
 		var r_m: float = float(cfg[1])
-		_add_box(Vector3(pos.x, 0.0175, pos.z), Vector3(r_m * 2.0 + 0.7, 0.035, 0.16), _mat_track, false, false)
+		_add_stripe(Vector3(pos.x, STRIPE_CENTER_Y, pos.z), Vector3(r_m * 2.0 + 0.7, STRIPE_THICKNESS, 0.16), _mat_steel)
 		var mover: Node3D = RangeTargetScript.new()
 		mover.position = pos
 		add_child(mover)
@@ -250,16 +548,14 @@ func _build_fx_pools() -> void:
 	var p_mesh: BoxMesh = BoxMesh.new()
 	p_mesh.size = Vector3(0.11, 0.11, 0.11)
 	for _i: int in range(TRACER_POOL_SIZE):
-		var beam: MeshInstance3D = _make_fx_node(t_mesh, _mat_tracer)
-		_tracer_nodes.append(beam)
+		_tracer_nodes.append(_make_fx_node(t_mesh, _mat_tracer))
 		_tracer_timers.append(0.0)
 	for _i: int in range(PUFF_POOL_SIZE):
-		var puff: MeshInstance3D = _make_fx_node(p_mesh, _mat_puff_world)
-		_puff_nodes.append(puff)
+		_puff_nodes.append(_make_fx_node(p_mesh, _mat_puff_world))
 		_puff_timers.append(0.0)
 
 	# Pre-warm all 3 unshaded FX materials in front of spawn camera for 2 frames so first shot never stalls.
-	var warm_pos: Vector3 = Vector3(0.0, 1.4, 18.0)
+	var warm_pos: Vector3 = Vector3(0.0, 1.4, 17.5)
 	_tracer_nodes[0].position = warm_pos
 	_tracer_nodes[0].scale = Vector3.ONE * 0.01
 	_tracer_nodes[0].visible = true
@@ -304,40 +600,71 @@ func _update_fx_pools(delta: float) -> void:
 	_fx_active = any_active
 
 
-func _add_box(center: Vector3, size: Vector3, mat: StandardMaterial3D, cast_shadow: bool = true, collide: bool = true, pitch: float = 0.0) -> void:
+func _add_pad(center: Vector3, size: Vector3, mat: StandardMaterial3D) -> void:
+	_add_box(center, size, mat, false, false)
+
+
+func _add_stripe(center: Vector3, size: Vector3, mat: StandardMaterial3D) -> void:
+	_add_box(center, size, mat, false, false)
+
+
+func _add_box(center: Vector3, size: Vector3, mat: StandardMaterial3D, cast_shadow: bool = true, collide: bool = true) -> MeshInstance3D:
+	return _add_box_rot(center, size, mat, Vector3.ZERO, cast_shadow, collide)
+
+
+func _add_box_rot(center: Vector3, size: Vector3, mat: StandardMaterial3D, rot: Vector3, cast_shadow: bool = true, collide: bool = true) -> MeshInstance3D:
 	var mi: MeshInstance3D = MeshInstance3D.new()
 	var bm: BoxMesh = BoxMesh.new()
 	bm.size = size
 	mi.mesh = bm
 	mi.material_override = mat
 	mi.position = center
-	mi.rotation.x = pitch
+	mi.rotation = rot
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
 	if collide:
-		var body: StaticBody3D = StaticBody3D.new()
-		body.collision_layer = 1
-		body.collision_mask = 0
-		body.position = center
-		body.rotation.x = pitch
-		var col: CollisionShape3D = CollisionShape3D.new()
-		var shape: BoxShape3D = BoxShape3D.new()
-		shape.size = size
-		col.shape = shape
-		body.add_child(col)
-		add_child(body)
+		_add_collider_only(center, size, rot)
+	return mi
 
 
-func _add_ramp(x: float, z_start: float, z_end: float, rise: float, width: float, thickness: float, mat: StandardMaterial3D) -> void:
-	var run: float = absf(z_start - z_end)
-	var pitch: float = atan2(rise, run)
-	var center: Vector3 = Vector3(x, (rise * 0.5) - (thickness * 0.5) * cos(pitch), ((z_start + z_end) * 0.5) - (thickness * 0.5) * sin(pitch))
-	_add_box(center, Vector3(width, thickness, sqrt(rise * rise + run * run)), mat, true, true, pitch)
+func _add_collider_only(center: Vector3, size: Vector3, rot: Vector3) -> void:
+	var body: StaticBody3D = StaticBody3D.new()
+	body.collision_layer = 1
+	body.collision_mask = 0
+	body.position = center
+	body.rotation = rot
+	var col: CollisionShape3D = CollisionShape3D.new()
+	var shape: BoxShape3D = BoxShape3D.new()
+	shape.size = size
+	col.shape = shape
+	body.add_child(col)
+	add_child(body)
+
+
+func _add_mesh(mesh: Mesh, center: Vector3, mat: StandardMaterial3D, rot: Vector3, cast_shadow: bool, collide: bool = false) -> void:
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = center
+	mi.rotation = rot
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)
+	if collide:
+		_add_collider_only(center, Vector3(0.60, 0.94, 0.60), rot)
+
+
+func _add_ramp(x: float, z_start: float, z_end: float, rise: float, width: float, thickness: float, mat: StandardMaterial3D, cast_shadow: bool = true) -> void:
+	var run: float = z_start - z_end
+	var pitch: float = atan2(rise, absf(run)) * (1.0 if run >= 0.0 else -1.0)
+	var abs_p: float = absf(pitch)
+	var sgn: float = 1.0 if run >= 0.0 else -1.0
+	var center: Vector3 = Vector3(x, (rise * 0.5) - (thickness * 0.5) * cos(abs_p), ((z_start + z_end) * 0.5) - (thickness * 0.5) * sin(abs_p) * sgn)
+	_add_box_rot(center, Vector3(width, thickness, sqrt(rise * rise + run * run)), mat, Vector3(pitch, 0.0, 0.0), cast_shadow, true)
 
 
 func _spawn_player_and_controls() -> void:
 	_player = PlayerControllerScript.new()
-	_player.position = Vector3(0.0, 0.05, 22.0)
+	_player.position = Vector3(0.0, 0.05, 21.5)
 	add_child(_player)
 
 	var ui_layer: CanvasLayer = CanvasLayer.new()
