@@ -17,6 +17,7 @@ config/icon="res://icon.svg"
 
 [display]
 
+window/frame_pacing/android/swappy_mode=0
 window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
