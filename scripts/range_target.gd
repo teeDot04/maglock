@@ -7,124 +7,100 @@ const FALL_DURATION: float = 0.15
 const RESPAWN_DELAY: float = 2.5
 const HINGE_Y: float = 0.28
 
-# Shared across all targets to keep Mobile Vulkan draw state minimal.
-static var _mat_pedestal: StandardMaterial3D
+static var _mat_ped: StandardMaterial3D
 static var _mat_torso: StandardMaterial3D
 static var _mat_head: StandardMaterial3D
 static var _mat_flash: StandardMaterial3D
+static var _mesh_ped: BoxMesh
+static var _mesh_torso: BoxMesh
+static var _mesh_head: BoxMesh
+static var _shape_torso: BoxShape3D
+static var _shape_head: BoxShape3D
 
 var _pivot: Node3D
 var _torso_mesh: MeshInstance3D
 var _head_mesh: MeshInstance3D
 var _torso_shape: CollisionShape3D
 var _head_shape: CollisionShape3D
-
 var _hp: float = MAX_HP
 var _downed: bool = false
 var _fall_elapsed: float = 0.0
 var _respawn_timer: float = 0.0
 var _flash_timer: float = 0.0
-var _flash_torso: bool = false
-var _flash_head: bool = false
 var _kick_angle: float = 0.0
 var _tilt_angle: float = 0.0
 
 
-static func _ensure_materials() -> void:
-	if _mat_pedestal != null:
+static func _make_mat(col: Color, rough: float, unshaded: bool = false) -> StandardMaterial3D:
+	var m: StandardMaterial3D = StandardMaterial3D.new()
+	m.albedo_color = col
+	if unshaded:
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	else:
+		m.roughness = rough
+		m.metallic = 0.0
+	return m
+
+
+static func _ensure_shared() -> void:
+	if _mat_ped != null:
 		return
-	_mat_pedestal = StandardMaterial3D.new()
-	_mat_pedestal.albedo_color = Color(0.20, 0.22, 0.24)
-	_mat_pedestal.roughness = 0.92
-	_mat_pedestal.metallic = 0.0
-
-	_mat_torso = StandardMaterial3D.new()
-	_mat_torso.albedo_color = Color(0.66, 0.28, 0.24)
-	_mat_torso.roughness = 0.86
-	_mat_torso.metallic = 0.0
-
-	_mat_head = StandardMaterial3D.new()
-	_mat_head.albedo_color = Color(0.84, 0.80, 0.72)
-	_mat_head.roughness = 0.82
-	_mat_head.metallic = 0.0
-
-	_mat_flash = StandardMaterial3D.new()
-	_mat_flash.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	_mat_flash.albedo_color = Color(1.0, 0.86, 0.48)
+	_mat_ped = _make_mat(Color(0.20, 0.22, 0.24), 0.92)
+	_mat_torso = _make_mat(Color(0.66, 0.28, 0.24), 0.86)
+	_mat_head = _make_mat(Color(0.84, 0.80, 0.72), 0.82)
+	_mat_flash = _make_mat(Color(1.0, 0.86, 0.48), 1.0, true)
+	_mesh_ped = BoxMesh.new()
+	_mesh_ped.size = Vector3(0.68, HINGE_Y, 0.34)
+	_mesh_torso = BoxMesh.new()
+	_mesh_torso.size = Vector3(0.58, 1.15, 0.22)
+	_mesh_head = BoxMesh.new()
+	_mesh_head.size = Vector3(0.32, 0.32, 0.22)
+	_shape_torso = BoxShape3D.new()
+	_shape_torso.size = _mesh_torso.size
+	_shape_head = BoxShape3D.new()
+	_shape_head.size = _mesh_head.size
 
 
 func _ready() -> void:
-	_ensure_materials()
-	_build_silhouette()
+	_ensure_shared()
+	var ped: MeshInstance3D = MeshInstance3D.new()
+	ped.mesh = _mesh_ped
+	ped.material_override = _mat_ped
+	ped.position = Vector3(0.0, HINGE_Y * 0.5, 0.0)
+	ped.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ped)
 
-
-func _build_silhouette() -> void:
-	# Non-damage grounded pedestal base (0.28m tall).
-	var pedestal: MeshInstance3D = MeshInstance3D.new()
-	var ped_box: BoxMesh = BoxMesh.new()
-	ped_box.size = Vector3(0.68, HINGE_Y, 0.34)
-	pedestal.mesh = ped_box
-	pedestal.material_override = _mat_pedestal
-	pedestal.position = Vector3(0.0, HINGE_Y * 0.5, 0.0)
-	pedestal.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	add_child(pedestal)
-
-	# Pivot sits at the top edge of the pedestal so knockdowns fold cleanly backward (-Z).
 	_pivot = Node3D.new()
 	_pivot.position = Vector3(0.0, HINGE_Y, 0.0)
 	add_child(_pivot)
 
-	# Torso hit part: world center y = 0.85, size (0.58, 1.15, 0.22).
-	var torso_size: Vector3 = Vector3(0.58, 1.15, 0.22)
-	var torso_local_pos: Vector3 = Vector3(0.0, 0.85 - HINGE_Y, 0.0)
+	var t_pair: Array = _add_hit_part(_mesh_torso, _mat_torso, _shape_torso, Vector3(0.0, 0.85 - HINGE_Y, 0.0), false)
+	_torso_mesh = t_pair[0] as MeshInstance3D
+	_torso_shape = t_pair[1] as CollisionShape3D
+	var h_pair: Array = _add_hit_part(_mesh_head, _mat_head, _shape_head, Vector3(0.0, 1.62 - HINGE_Y, 0.0), true)
+	_head_mesh = h_pair[0] as MeshInstance3D
+	_head_shape = h_pair[1] as CollisionShape3D
 
-	_torso_mesh = MeshInstance3D.new()
-	var torso_box: BoxMesh = BoxMesh.new()
-	torso_box.size = torso_size
-	_torso_mesh.mesh = torso_box
-	_torso_mesh.material_override = _mat_torso
-	_torso_mesh.position = torso_local_pos
-	_torso_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-	_pivot.add_child(_torso_mesh)
 
-	var torso_body: StaticBody3D = StaticBody3D.new()
-	torso_body.collision_layer = 4
-	torso_body.collision_mask = 0
-	torso_body.position = torso_local_pos
-	torso_body.set_meta("target_ref", self)
-	torso_body.set_meta("is_head", false)
-	_torso_shape = CollisionShape3D.new()
-	var torso_col: BoxShape3D = BoxShape3D.new()
-	torso_col.size = torso_size
-	_torso_shape.shape = torso_col
-	torso_body.add_child(_torso_shape)
-	_pivot.add_child(torso_body)
+func _add_hit_part(mesh: BoxMesh, mat: StandardMaterial3D, shape: BoxShape3D, local_pos: Vector3, is_head: bool) -> Array:
+	var mi: MeshInstance3D = MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = local_pos
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_pivot.add_child(mi)
 
-	# Head hit part: world center y = 1.62, size (0.32, 0.32, 0.22).
-	var head_size: Vector3 = Vector3(0.32, 0.32, 0.22)
-	var head_local_pos: Vector3 = Vector3(0.0, 1.62 - HINGE_Y, 0.0)
-
-	_head_mesh = MeshInstance3D.new()
-	var head_box: BoxMesh = BoxMesh.new()
-	head_box.size = head_size
-	_head_mesh.mesh = head_box
-	_head_mesh.material_override = _mat_head
-	_head_mesh.position = head_local_pos
-	_head_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_pivot.add_child(_head_mesh)
-
-	var head_body: StaticBody3D = StaticBody3D.new()
-	head_body.collision_layer = 4
-	head_body.collision_mask = 0
-	head_body.position = head_local_pos
-	head_body.set_meta("target_ref", self)
-	head_body.set_meta("is_head", true)
-	_head_shape = CollisionShape3D.new()
-	var head_col: BoxShape3D = BoxShape3D.new()
-	head_col.size = head_size
-	_head_shape.shape = head_col
-	head_body.add_child(_head_shape)
-	_pivot.add_child(head_body)
+	var body: StaticBody3D = StaticBody3D.new()
+	body.collision_layer = 4
+	body.collision_mask = 0
+	body.position = local_pos
+	body.set_meta("target_ref", self)
+	body.set_meta("is_head", is_head)
+	var cs: CollisionShape3D = CollisionShape3D.new()
+	cs.shape = shape
+	body.add_child(cs)
+	_pivot.add_child(body)
+	return [mi, cs]
 
 
 func apply_hit(damage: float, is_headshot: bool) -> bool:
@@ -133,12 +109,9 @@ func apply_hit(damage: float, is_headshot: bool) -> bool:
 	_hp = maxf(0.0, _hp - damage)
 	_flash_timer = FLASH_DURATION
 	var killed: bool = _hp <= 0.0
-	_flash_torso = killed or not is_headshot
-	_flash_head = killed or is_headshot
-	_torso_mesh.material_override = _mat_flash if _flash_torso else _mat_torso
-	_head_mesh.material_override = _mat_flash if _flash_head else _mat_head
+	_torso_mesh.material_override = _mat_flash if (killed or not is_headshot) else _mat_torso
+	_head_mesh.material_override = _mat_flash if (killed or is_headshot) else _mat_head
 	_kick_angle = 0.26 if is_headshot else 0.15
-
 	if killed:
 		_downed = true
 		_fall_elapsed = 0.0
@@ -153,8 +126,6 @@ func _process(delta: float) -> void:
 	if _flash_timer > 0.0:
 		_flash_timer = maxf(0.0, _flash_timer - delta)
 		if _flash_timer <= 0.0:
-			_flash_torso = false
-			_flash_head = false
 			_torso_mesh.material_override = _mat_torso
 			_head_mesh.material_override = _mat_head
 
@@ -175,9 +146,11 @@ func _process(delta: float) -> void:
 		_pivot.rotation.x = _tilt_angle
 		return
 
-	_kick_angle = lerpf(_kick_angle, 0.0, clampf(16.0 * delta, 0.0, 1.0))
-	if absf(_tilt_angle) > 0.001:
+	if _kick_angle > 0.001 or absf(_tilt_angle) > 0.001:
+		_kick_angle = lerpf(_kick_angle, 0.0, clampf(16.0 * delta, 0.0, 1.0))
 		_tilt_angle = lerpf(_tilt_angle, 0.0, clampf(12.0 * delta, 0.0, 1.0))
-	else:
+		_pivot.rotation.x = clampf(_tilt_angle - _kick_angle, -PI * 0.5, 0.0)
+	elif _pivot.rotation.x != 0.0:
+		_kick_angle = 0.0
 		_tilt_angle = 0.0
-	_pivot.rotation.x = clampf(_tilt_angle - _kick_angle, -PI * 0.5, 0.0)
+		_pivot.rotation.x = 0.0
