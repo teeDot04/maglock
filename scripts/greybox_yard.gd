@@ -15,6 +15,7 @@ const PAD_THICKNESS: float = 0.03
 const STRIPE_CENTER_Y: float = 0.025
 const STRIPE_THICKNESS: float = 0.014
 const TEX_TILE_M: float = 3.5
+const TEX_TILE_DIRT_M: float = 9.0
 
 var _mat_plain: StandardMaterial3D
 var _mat_apron: StandardMaterial3D
@@ -35,6 +36,9 @@ var _mat_puff_world: StandardMaterial3D
 var _mat_puff_target: StandardMaterial3D
 
 var _unit_box: BoxMesh
+var _box_verts: PackedVector3Array = PackedVector3Array()
+var _box_norms: PackedVector3Array = PackedVector3Array()
+var _box_indices: PackedInt32Array = PackedInt32Array()
 var _cyl_drum: CylinderMesh
 var _cyl_wheel: CylinderMesh
 var _cyl_dish: CylinderMesh
@@ -137,16 +141,20 @@ func _init_materials() -> void:
 	_mat_puff_world = _make_mat(Color(0.84, 0.80, 0.72), 1.0, true)
 	_mat_puff_target = _make_mat(Color(1.0, 0.74, 0.24), 1.0, true)
 
-	_apply_pbr(_mat_plain, "res://assets/textures/murram_dirt", false, Color(0.98, 0.86, 0.74))
-	_apply_pbr(_mat_berm, "res://assets/textures/murram_dirt", false, Color(1.0, 0.90, 0.76))
-	_apply_pbr(_mat_apron, "res://assets/textures/concrete_worn", false, Color(0.92, 0.94, 0.98))
-	_apply_pbr(_mat_tan, "res://assets/textures/camp_wall", false, Color(0.98, 0.93, 0.85))
-	_apply_pbr(_mat_tent, "res://assets/textures/tent_fabric", false, Color(0.84, 0.86, 0.72))
-	_apply_pbr(_mat_steel, "res://assets/textures/metal_roof", true, Color(0.42, 0.44, 0.40))
-	_apply_pbr(_mat_olive, "res://assets/textures/metal_roof", true, Color(0.48, 0.52, 0.39))
+	_apply_pbr(_mat_plain, "res://assets/textures/murram_dirt", false, false, Color(0.98, 0.86, 0.74))
+	_apply_pbr(_mat_berm, "res://assets/textures/murram_dirt", false, false, Color(1.0, 0.90, 0.76))
+	_apply_pbr(_mat_apron, "res://assets/textures/concrete_worn", false, true, Color(0.92, 0.94, 0.98))
+	_apply_pbr(_mat_tan, "res://assets/textures/camp_wall", false, true, Color(0.98, 0.93, 0.85))
+	_apply_pbr(_mat_tent, "res://assets/textures/tent_fabric", false, true, Color(0.84, 0.86, 0.72))
+	_apply_pbr(_mat_steel, "res://assets/textures/metal_roof", true, true, Color(0.42, 0.44, 0.40))
+	_apply_pbr(_mat_olive, "res://assets/textures/metal_roof", true, true, Color(0.48, 0.52, 0.39))
 
 	_unit_box = BoxMesh.new()
 	_unit_box.size = Vector3.ONE
+	var box_arr: Array = _unit_box.get_mesh_arrays()
+	_box_verts = box_arr[Mesh.ARRAY_VERTEX] as PackedVector3Array
+	_box_norms = box_arr[Mesh.ARRAY_NORMAL] as PackedVector3Array
+	_box_indices = box_arr[Mesh.ARRAY_INDEX] as PackedInt32Array
 	_cyl_drum = CylinderMesh.new()
 	_cyl_drum.top_radius = 0.30
 	_cyl_drum.bottom_radius = 0.30
@@ -175,7 +183,7 @@ func _make_mat(col: Color, rough: float, unshaded: bool = false) -> StandardMate
 	return mat
 
 
-func _apply_pbr(mat: StandardMaterial3D, prefix: String, use_metal_channel: bool = false, tint: Color = Color.WHITE) -> void:
+func _apply_pbr(mat: StandardMaterial3D, prefix: String, use_metal_channel: bool = false, use_normal: bool = true, tint: Color = Color.WHITE) -> void:
 	var diff_path: String = prefix + "_diff.jpg"
 	var arm_path: String = prefix + "_arm.jpg"
 	var nor_path: String = prefix + "_nor.jpg"
@@ -202,11 +210,11 @@ func _apply_pbr(mat: StandardMaterial3D, prefix: String, use_metal_channel: bool
 				mat.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
 			else:
 				mat.metallic = 0.0
-	if ResourceLoader.exists(nor_path):
+	if use_normal and ResourceLoader.exists(nor_path):
 		var nor_tex: Texture2D = load(nor_path) as Texture2D
 		if nor_tex != null:
 			mat.normal_enabled = true
-			mat.normal_scale = 0.75
+			mat.normal_scale = 0.55
 			mat.normal_texture = nor_tex
 
 
@@ -678,45 +686,27 @@ func _queue_mesh(mesh: Mesh, xform: Transform3D, mat: StandardMaterial3D, cast_s
 func _queue_box(center: Vector3, size: Vector3, rot: Vector3, mat: StandardMaterial3D, cast_shadow: bool) -> void:
 	var st: SurfaceTool = _get_batch_st(mat, cast_shadow)
 	var rot_basis: Basis = Basis.from_euler(rot)
-	var hx: float = size.x * 0.5
-	var hy: float = size.y * 0.5
-	var hz: float = size.z * 0.5
-	var ux: float = size.x / TEX_TILE_M
-	var uy: float = size.y / TEX_TILE_M
-	var uz: float = size.z / TEX_TILE_M
-	# +Z, -Z, +X, -X, +Y, -Y faces (CW winding viewed from outside).
-	_emit_quad(st, center, rot_basis, Vector3(0.0, 0.0, 1.0), Vector3(-hx, -hy, hz), Vector3(-hx, hy, hz), Vector3(hx, hy, hz), Vector3(hx, -hy, hz), ux, uy)
-	_emit_quad(st, center, rot_basis, Vector3(0.0, 0.0, -1.0), Vector3(hx, -hy, -hz), Vector3(hx, hy, -hz), Vector3(-hx, hy, -hz), Vector3(-hx, -hy, -hz), ux, uy)
-	_emit_quad(st, center, rot_basis, Vector3(1.0, 0.0, 0.0), Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(hx, hy, -hz), Vector3(hx, -hy, -hz), uz, uy)
-	_emit_quad(st, center, rot_basis, Vector3(-1.0, 0.0, 0.0), Vector3(-hx, -hy, -hz), Vector3(-hx, hy, -hz), Vector3(-hx, hy, hz), Vector3(-hx, -hy, hz), uz, uy)
-	_emit_quad(st, center, rot_basis, Vector3(0.0, 1.0, 0.0), Vector3(-hx, hy, hz), Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz), ux, uz)
-	_emit_quad(st, center, rot_basis, Vector3(0.0, -1.0, 0.0), Vector3(-hx, -hy, -hz), Vector3(-hx, -hy, hz), Vector3(hx, -hy, hz), Vector3(hx, -hy, -hz), ux, uz)
-
-
-func _emit_quad(st: SurfaceTool, center: Vector3, rot_basis: Basis, n: Vector3, bl: Vector3, tl: Vector3, tr: Vector3, br: Vector3, u: float, v: float) -> void:
-	var wn: Vector3 = (rot_basis * n).normalized()
-	var w_bl: Vector3 = center + rot_basis * bl
-	var w_tl: Vector3 = center + rot_basis * tl
-	var w_tr: Vector3 = center + rot_basis * tr
-	var w_br: Vector3 = center + rot_basis * br
-	st.set_normal(wn)
-	st.set_uv(Vector2(0.0, v))
-	st.add_vertex(w_bl)
-	st.set_normal(wn)
-	st.set_uv(Vector2(0.0, 0.0))
-	st.add_vertex(w_tl)
-	st.set_normal(wn)
-	st.set_uv(Vector2(u, 0.0))
-	st.add_vertex(w_tr)
-	st.set_normal(wn)
-	st.set_uv(Vector2(0.0, v))
-	st.add_vertex(w_bl)
-	st.set_normal(wn)
-	st.set_uv(Vector2(u, 0.0))
-	st.add_vertex(w_tr)
-	st.set_normal(wn)
-	st.set_uv(Vector2(u, v))
-	st.add_vertex(w_br)
+	var abs_size: Vector3 = size.abs()
+	var tile_m: float = TEX_TILE_DIRT_M if (mat == _mat_plain or mat == _mat_berm) else TEX_TILE_M
+	var tri_count: int = _box_indices.size() if _box_indices.size() > 0 else _box_verts.size()
+	for k: int in range(tri_count):
+		var vi: int = _box_indices[k] if _box_indices.size() > 0 else k
+		var lv: Vector3 = _box_verts[vi]
+		var ln: Vector3 = _box_norms[vi]
+		var u: float = 0.0
+		var v: float = 0.0
+		if absf(ln.x) > 0.5:
+			u = ((0.5 - lv.z) if ln.x > 0.0 else (lv.z + 0.5)) * abs_size.z / tile_m
+			v = (0.5 - lv.y) * abs_size.y / tile_m
+		elif absf(ln.y) > 0.5:
+			u = (lv.x + 0.5) * abs_size.x / tile_m
+			v = ((lv.z + 0.5) if ln.y > 0.0 else (0.5 - lv.z)) * abs_size.z / tile_m
+		else:
+			u = ((lv.x + 0.5) if ln.z > 0.0 else (0.5 - lv.x)) * abs_size.x / tile_m
+			v = (0.5 - lv.y) * abs_size.y / tile_m
+		st.set_normal((rot_basis * ln).normalized())
+		st.set_uv(Vector2(u, v))
+		st.add_vertex(center + rot_basis * (lv * abs_size))
 
 
 func _flush_static_batches() -> void:
