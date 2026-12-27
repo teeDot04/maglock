@@ -29,6 +29,12 @@ var _respawn_timer: float = 0.0
 var _flash_timer: float = 0.0
 var _kick_angle: float = 0.0
 var _tilt_angle: float = 0.0
+var _home_pos: Vector3 = Vector3.ZERO
+var _move_axis: Vector3 = Vector3.RIGHT
+var _move_range: float = 0.0
+var _move_speed: float = 0.0
+var _move_phase: float = 0.0
+var _move_time: float = 0.0
 
 
 static func _make_mat(col: Color, rough: float, unshaded: bool = false) -> StandardMaterial3D:
@@ -80,6 +86,23 @@ func _ready() -> void:
 	var h_pair: Array = _add_hit_part(_mesh_head, _mat_head, _shape_head, Vector3(0.0, 1.62 - HINGE_Y, 0.0), true)
 	_head_mesh = h_pair[0] as MeshInstance3D
 	_head_shape = h_pair[1] as CollisionShape3D
+	set_physics_process(_move_range > 0.0)
+
+
+func configure_motion(axis: Vector3, range_m: float, speed: float, phase: float = 0.0) -> void:
+	_home_pos = position
+	_move_axis = axis.normalized() if axis.length_squared() > 0.0001 else Vector3.RIGHT
+	_move_range = maxf(0.0, range_m)
+	_move_speed = speed
+	_move_phase = phase
+	_move_time = 0.0
+	set_physics_process(_move_range > 0.0)
+
+
+func _physics_process(delta: float) -> void:
+	if not _downed and _move_range > 0.0:
+		_move_time += delta
+		position = _home_pos + _move_axis * (sin(_move_time * _move_speed + _move_phase) * _move_range)
 
 
 func _add_hit_part(mesh: BoxMesh, mat: StandardMaterial3D, shape: BoxShape3D, local_pos: Vector3, is_head: bool) -> Array:

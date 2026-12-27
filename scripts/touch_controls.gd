@@ -220,20 +220,56 @@ func _recompute_layout() -> void:
 		_reticle.queue_redraw()
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT or what == NOTIFICATION_APPLICATION_PAUSED:
+		_reset_all_touches()
+
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		var te: InputEventScreenTouch = event as InputEventScreenTouch
+		if te.canceled or not te.pressed:
+			_handle_touch_up(te.index, te.canceled)
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
 		var te: InputEventScreenTouch = event as InputEventScreenTouch
-		if te.pressed:
+		if te.pressed and not te.canceled:
 			_handle_touch_down(te.index, te.position)
-		else:
-			_handle_touch_up(te.index)
 	elif event is InputEventScreenDrag:
 		var de: InputEventScreenDrag = event as InputEventScreenDrag
 		_handle_touch_drag(de.index, de.position, de.relative)
 
 
+func _reset_all_touches() -> void:
+	var dirty: bool = false
+	if _move_idx != -1 or _joy_active or _sprint_locked or _in_lock_zone or _move_vec != Vector2.ZERO or _sprint_active:
+		_move_idx = -1
+		_joy_active = false
+		_sprint_locked = false
+		_in_lock_zone = false
+		_joy_origin = _joy_default_origin
+		_joy_knob_offset = Vector2.ZERO
+		_move_vec = Vector2.ZERO
+		_sprint_active = false
+		move_updated.emit(Vector2.ZERO, false)
+		dirty = true
+	if _fire_idx != -1:
+		_fire_idx = -1
+		fire_changed.emit(false)
+		dirty = true
+	if _hip_fire_idx != -1:
+		_hip_fire_idx = -1
+		hip_fire_changed.emit(false)
+		dirty = true
+	_look_idx = -1
+	if dirty:
+		queue_redraw()
+
+
 func _handle_touch_down(idx: int, pos: Vector2) -> void:
-	if pos.y < TOP_HUD_GUARD_Y:
+	if idx < 0 or pos.y < TOP_HUD_GUARD_Y:
 		return
 	var pad: float = 6.0 * _ui_unit
 	if pos.distance_to(_btn_hip_fire_pos) <= _btn_hip_fire_r + pad and _hip_fire_idx == -1:
@@ -287,7 +323,7 @@ func _handle_touch_down(idx: int, pos: Vector2) -> void:
 
 
 func _handle_touch_drag(idx: int, pos: Vector2, relative: Vector2) -> void:
-	if idx == _move_idx:
+	if _move_idx != -1 and idx == _move_idx:
 		var delta: Vector2 = pos - _joy_origin
 		var dist: float = delta.length()
 		_joy_knob_offset = (delta / dist if dist > 0.001 else Vector2.ZERO) * minf(dist, _joy_radius)
@@ -298,12 +334,15 @@ func _handle_touch_drag(idx: int, pos: Vector2, relative: Vector2) -> void:
 		move_updated.emit(_move_vec, _sprint_active)
 		queue_redraw()
 		return
-	if idx == _fire_idx or idx == _look_idx:
+	if (_fire_idx != -1 and idx == _fire_idx) or (_look_idx != -1 and idx == _look_idx):
 		look_dragged.emit(relative)
 
 
-func _handle_touch_up(idx: int) -> void:
-	if idx == _move_idx:
+func _handle_touch_up(idx: int, canceled: bool = false) -> void:
+	if canceled or idx < 0:
+		_reset_all_touches()
+		return
+	if _move_idx != -1 and idx == _move_idx:
 		_move_idx = -1
 		_sprint_locked = _in_lock_zone
 		_joy_active = false
@@ -315,15 +354,15 @@ func _handle_touch_up(idx: int) -> void:
 			_joy_origin = _joy_default_origin
 		move_updated.emit(_move_vec, _sprint_active)
 		queue_redraw()
-	elif idx == _hip_fire_idx:
+	elif _hip_fire_idx != -1 and idx == _hip_fire_idx:
 		_hip_fire_idx = -1
 		hip_fire_changed.emit(false)
 		queue_redraw()
-	elif idx == _fire_idx:
+	elif _fire_idx != -1 and idx == _fire_idx:
 		_fire_idx = -1
 		fire_changed.emit(false)
 		queue_redraw()
-	elif idx == _look_idx:
+	elif _look_idx != -1 and idx == _look_idx:
 		_look_idx = -1
 
 

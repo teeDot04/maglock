@@ -16,6 +16,8 @@ var _mat_mantle: StandardMaterial3D
 var _mat_slide: StandardMaterial3D
 var _mat_ramp: StandardMaterial3D
 var _mat_marker: StandardMaterial3D
+var _mat_mountain: StandardMaterial3D
+var _mat_track: StandardMaterial3D
 var _mat_tracer: StandardMaterial3D
 var _mat_puff_world: StandardMaterial3D
 var _mat_puff_target: StandardMaterial3D
@@ -25,13 +27,15 @@ var _sun: DirectionalLight3D
 var _player: CharacterBody3D
 var _touch_ui: Control
 var _hud_stats: Label
-var _hud_weapon: Label
+var _btn_weapon: Button
+var _dbg_row: HBoxContainer
+var _btn_dbg: Button
 var _btn_shd: Button
 var _btn_res: Button
 var _btn_sky: Button
 var _btn_aa: Button
 var _shd_mode: int = 0
-var _res_mode: int = 0
+var _res_mode: int = 1
 var _sky_on: bool = true
 var _aa_on: bool = false
 var _update_btn: Button
@@ -59,6 +63,7 @@ func _ready() -> void:
 	RenderingServer.directional_shadow_atlas_set_size(1024, true)
 	_init_materials()
 	_build_lighting_and_sky()
+	_build_mountain_ring()
 	_build_greybox_geometry()
 	_build_range_targets()
 	_build_fx_pools()
@@ -83,12 +88,15 @@ func _process(delta: float) -> void:
 
 
 func _init_materials() -> void:
-	_mat_floor = _make_mat(Color(0.32, 0.34, 0.35), 0.94)
-	_mat_wall = _make_mat(Color(0.55, 0.56, 0.54), 0.90)
+	_mat_floor = _make_mat(Color(0.29, 0.30, 0.28), 0.94)
+	_mat_wall = _make_mat(Color(0.50, 0.50, 0.47), 0.90)
 	_mat_mantle = _make_mat(Color(0.76, 0.56, 0.24), 0.85)
 	_mat_slide = _make_mat(Color(0.30, 0.46, 0.58), 0.86)
-	_mat_ramp = _make_mat(Color(0.42, 0.43, 0.40), 0.88)
+	_mat_ramp = _make_mat(Color(0.39, 0.39, 0.36), 0.88)
 	_mat_marker = _make_mat(Color(0.78, 0.78, 0.74), 0.92)
+	_mat_mountain = _make_mat(Color(0.28, 0.29, 0.32), 0.96)
+	_mat_mountain.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mat_track = _make_mat(Color(0.16, 0.17, 0.18), 0.90)
 	_mat_tracer = _make_mat(Color(1.0, 0.90, 0.58), 1.0, true)
 	_mat_puff_world = _make_mat(Color(0.84, 0.82, 0.76), 1.0, true)
 	_mat_puff_target = _make_mat(Color(1.0, 0.74, 0.24), 1.0, true)
@@ -106,33 +114,74 @@ func _make_mat(col: Color, rough: float, unshaded: bool = false) -> StandardMate
 
 
 func _build_lighting_and_sky() -> void:
-	var sky_mat: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.26, 0.39, 0.54)
-	sky_mat.sky_horizon_color = Color(0.74, 0.74, 0.72)
-	sky_mat.ground_horizon_color = Color(0.52, 0.50, 0.46)
-	sky_mat.ground_bottom_color = Color(0.28, 0.27, 0.25)
 	var sky: Sky = Sky.new()
-	sky.sky_material = sky_mat
+	var sky_shader: Shader = load("res://shaders/maglock_sky.gdshader") as Shader if ResourceLoader.exists("res://shaders/maglock_sky.gdshader") else null
+	if sky_shader != null:
+		var sm: ShaderMaterial = ShaderMaterial.new()
+		sm.shader = sky_shader
+		sky.sky_material = sm
+	else:
+		var fallback: ProceduralSkyMaterial = ProceduralSkyMaterial.new()
+		fallback.sky_top_color = Color(0.18, 0.31, 0.45)
+		fallback.sky_horizon_color = Color(0.91, 0.74, 0.52)
+		fallback.ground_bottom_color = Color(0.28, 0.25, 0.21)
+		sky.sky_material = fallback
 
 	_env = Environment.new()
 	_env.background_mode = Environment.BG_SKY
 	_env.background_color = Color(0.46, 0.56, 0.66)
 	_env.sky = sky
 	_env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	_env.ambient_light_energy = 0.85
+	_env.ambient_light_energy = 0.72
 	_env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	_env.tonemap_exposure = 1.02
+	_env.fog_enabled = true
+	_env.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+	_env.fog_density = 0.0065
+	_env.fog_aerial_perspective = 1.0
 	var world_env: WorldEnvironment = WorldEnvironment.new()
 	world_env.environment = _env
 	add_child(world_env)
 
 	_sun = DirectionalLight3D.new()
-	_sun.light_color = Color(1.0, 0.92, 0.82)
-	_sun.light_energy = 1.65
-	_sun.rotation_degrees = Vector3(-42.0, -35.0, 0.0)
+	_sun.light_color = Color(1.0, 0.85, 0.68)
+	_sun.light_energy = 2.3
+	_sun.light_angular_distance = 0.8
+	_sun.rotation_degrees = Vector3(-26.0, -52.0, 0.0)
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	_sun.directional_shadow_max_distance = 55.0
 	add_child(_sun)
+
+
+func _build_mountain_ring() -> void:
+	const SEGS: int = 44
+	const BASE_Y: float = -6.0
+	var st: SurfaceTool = SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_smooth_group(-1)
+	var base_pts: Array[Vector3] = []
+	var peak_pts: Array[Vector3] = []
+	for i: int in range(SEGS):
+		var a: float = TAU * float(i) / float(SEGS)
+		var r: float = 114.0 + 11.0 * sin(a * 5.0 + 0.4) + 7.0 * cos(a * 11.0 - 0.8)
+		var h: float = 28.0 + 10.0 * sin(a * 7.0 + 1.1) + 5.0 * absf(cos(a * 13.0))
+		base_pts.append(Vector3(cos(a) * r, BASE_Y, sin(a) * r))
+		peak_pts.append(Vector3(cos(a) * r, h, sin(a) * r))
+	for i: int in range(SEGS):
+		var j: int = (i + 1) % SEGS
+		st.add_vertex(base_pts[i])
+		st.add_vertex(peak_pts[i])
+		st.add_vertex(peak_pts[j])
+		st.add_vertex(base_pts[i])
+		st.add_vertex(peak_pts[j])
+		st.add_vertex(base_pts[j])
+	st.generate_normals()
+	var ring: MeshInstance3D = MeshInstance3D.new()
+	ring.mesh = st.commit()
+	ring.material_override = _mat_mountain
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(ring)
 
 
 func _build_greybox_geometry() -> void:
@@ -179,6 +228,20 @@ func _build_range_targets() -> void:
 		var target: Node3D = RangeTargetScript.new()
 		target.position = pos
 		add_child(target)
+
+	var movers: Array[Array] = [
+		[Vector3(-5.0, 0.0, 4.8), 1.7, 1.1, 0.0],
+		[Vector3(0.0, 0.0, -5.5), 3.0, 1.45, 1.1],
+		[Vector3(-9.5, 0.0, -16.0), 3.2, 1.75, 2.2],
+	]
+	for cfg: Array in movers:
+		var pos: Vector3 = cfg[0] as Vector3
+		var r_m: float = float(cfg[1])
+		_add_box(Vector3(pos.x, 0.0175, pos.z), Vector3(r_m * 2.0 + 0.7, 0.035, 0.16), _mat_track, false, false)
+		var mover: Node3D = RangeTargetScript.new()
+		mover.position = pos
+		add_child(mover)
+		mover.call("configure_motion", Vector3.RIGHT, r_m, float(cfg[2]), float(cfg[3]))
 
 
 func _build_fx_pools() -> void:
@@ -311,32 +374,75 @@ func _make_hud_label(font_size: int, col: Color) -> Label:
 	return lbl
 
 
+func _make_pill_style(border_col: Color) -> StyleBoxFlat:
+	var sb: StyleBoxFlat = StyleBoxFlat.new()
+	sb.bg_color = Color(0.06, 0.08, 0.10, 0.68)
+	sb.border_color = border_col
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(8)
+	sb.content_margin_left = 10.0
+	sb.content_margin_right = 10.0
+	sb.content_margin_top = 4.0
+	sb.content_margin_bottom = 4.0
+	return sb
+
+
 func _build_hud() -> void:
 	var hud_layer: CanvasLayer = CanvasLayer.new()
 	hud_layer.layer = 20
 	add_child(hud_layer)
 
+	var top_left: HBoxContainer = HBoxContainer.new()
+	top_left.position = Vector2(14.0, 10.0)
+	top_left.add_theme_constant_override("separation", 6)
+	hud_layer.add_child(top_left)
+
+	var stats_pill: PanelContainer = PanelContainer.new()
+	stats_pill.add_theme_stylebox_override("panel", _make_pill_style(Color(1.0, 1.0, 1.0, 0.22)))
+	stats_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	top_left.add_child(stats_pill)
+
 	_hud_stats = _make_hud_label(13, Color(0.95, 0.96, 0.94))
-	_hud_stats.position = Vector2(18.0, 10.0)
-	hud_layer.add_child(_hud_stats)
+	stats_pill.add_child(_hud_stats)
 
-	var dbg_row: HBoxContainer = HBoxContainer.new()
-	dbg_row.position = Vector2(18.0, 38.0)
-	dbg_row.add_theme_constant_override("separation", 6)
-	hud_layer.add_child(dbg_row)
-	_btn_shd = _add_dbg_btn(dbg_row, "SHD: 2S", _on_cycle_shadows)
-	_btn_res = _add_dbg_btn(dbg_row, "RES: 1.0", _on_cycle_res)
-	_btn_sky = _add_dbg_btn(dbg_row, "SKY: ON", _on_toggle_sky)
-	_btn_aa = _add_dbg_btn(dbg_row, "AA: OFF", _on_toggle_aa)
+	_btn_dbg = Button.new()
+	_btn_dbg.text = "DBG"
+	_btn_dbg.focus_mode = Control.FOCUS_NONE
+	_btn_dbg.custom_minimum_size = Vector2(48.0, 30.0)
+	_btn_dbg.add_theme_font_size_override("font_size", 11)
+	_btn_dbg.add_theme_stylebox_override("normal", _make_pill_style(Color(1.0, 1.0, 1.0, 0.28)))
+	_btn_dbg.add_theme_stylebox_override("pressed", _make_pill_style(Color(0.96, 0.68, 0.14, 0.85)))
+	_btn_dbg.pressed.connect(_on_toggle_dbg)
+	top_left.add_child(_btn_dbg)
 
-	_hud_weapon = _make_hud_label(14, Color(0.96, 0.68, 0.14))
-	_hud_weapon.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_hud_weapon.offset_left = -290.0
-	_hud_weapon.offset_right = -18.0
-	_hud_weapon.offset_top = 12.0
-	_hud_weapon.offset_bottom = 44.0
-	_hud_weapon.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	hud_layer.add_child(_hud_weapon)
+	_dbg_row = HBoxContainer.new()
+	_dbg_row.position = Vector2(14.0, 46.0)
+	_dbg_row.visible = false
+	_dbg_row.add_theme_constant_override("separation", 6)
+	hud_layer.add_child(_dbg_row)
+	_btn_shd = _add_dbg_btn(_dbg_row, "SHD: 2S", _on_cycle_shadows)
+	_btn_res = _add_dbg_btn(_dbg_row, "RES: .85", _on_cycle_res)
+	_btn_sky = _add_dbg_btn(_dbg_row, "SKY: ON", _on_toggle_sky)
+	_btn_aa = _add_dbg_btn(_dbg_row, "AA: OFF", _on_toggle_aa)
+
+	_btn_weapon = Button.new()
+	_btn_weapon.focus_mode = Control.FOCUS_NONE
+	_btn_weapon.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	_btn_weapon.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	_btn_weapon.offset_right = -14.0
+	_btn_weapon.offset_top = 10.0
+	_btn_weapon.custom_minimum_size = Vector2(210.0, 36.0)
+	_btn_weapon.add_theme_font_size_override("font_size", 13)
+	_btn_weapon.add_theme_color_override("font_color", Color(0.96, 0.68, 0.14))
+	var w_style: StyleBoxFlat = _make_pill_style(Color(0.96, 0.68, 0.14, 0.72))
+	_btn_weapon.add_theme_stylebox_override("normal", w_style)
+	_btn_weapon.add_theme_stylebox_override("hover", w_style)
+	_btn_weapon.add_theme_stylebox_override("pressed", _make_pill_style(Color(1.0, 0.85, 0.42, 0.95)))
+	_btn_weapon.pressed.connect(func() -> void:
+		if _player != null:
+			_player.call("cycle_weapon")
+	)
+	hud_layer.add_child(_btn_weapon)
 
 	_update_btn = Button.new()
 	_update_btn.visible = false
@@ -398,11 +504,11 @@ func _on_weapon_state_changed(mag: int, reserve: int, reloading: bool, ads_activ
 
 
 func _refresh_weapon_label() -> void:
-	if _hud_weapon == null:
+	if _btn_weapon == null:
 		return
 	var w_name: String = String(_player.call("get_weapon_name")) if _player != null else "CARBINE"
 	var suffix: String = "  [RELOAD]" if _last_reloading else ("  [ADS]" if _last_ads else "")
-	_hud_weapon.text = "%s  %02d / %03d  |  K:%d%s" % [w_name, _last_mag, _last_reserve, _kills, suffix]
+	_btn_weapon.text = "%s  %02d/%03d  |  K:%d%s" % [w_name, _last_mag, _last_reserve, _kills, suffix]
 
 
 func _on_shot_fired(start_pos: Vector3, end_pos: Vector3, hit_world: bool, hit_target: bool, _is_headshot: bool, _is_kill: bool) -> void:
@@ -458,9 +564,16 @@ func _on_cycle_res() -> void:
 	_btn_res.text = labels[_res_mode]
 
 
+func _on_toggle_dbg() -> void:
+	_dbg_row.visible = not _dbg_row.visible
+	_btn_dbg.add_theme_color_override("font_color", Color(0.96, 0.68, 0.14) if _dbg_row.visible else Color(0.95, 0.96, 0.94))
+	_refresh_stats_label()
+
+
 func _on_toggle_sky() -> void:
 	_sky_on = not _sky_on
 	_env.background_mode = Environment.BG_SKY if _sky_on else Environment.BG_COLOR
+	_env.fog_enabled = _sky_on
 	_btn_sky.text = "SKY: ON" if _sky_on else "SKY: FLAT"
 
 
@@ -475,7 +588,11 @@ func _refresh_stats_label() -> void:
 		return
 	var fps: int = roundi(Engine.get_frames_per_second())
 	var ms: float = (1000.0 / float(fps)) if fps > 0 else 0.0
-	var cpu_ms: float = Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
 	var hz: float = DisplayServer.screen_get_refresh_rate()
+	var hz_s: String = ("%dHz" % roundi(hz)) if hz > 0.0 else "?Hz"
 	var spd: float = Vector2(_player.velocity.x, _player.velocity.z).length()
-	_hud_stats.text = "%d FPS (%.1f ms) | CPU %.1f ms | %s | %s %.1f m/s" % [fps, ms, cpu_ms, ("%dHz" % roundi(hz)) if hz > 0.0 else "?Hz", _stance_label, spd]
+	if _dbg_row != null and _dbg_row.visible:
+		var cpu_ms: float = Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+		_hud_stats.text = "%d FPS (%.1f ms) | CPU %.1f ms | %s %.1f m/s | %s" % [fps, ms, cpu_ms, _stance_label, spd, hz_s]
+	else:
+		_hud_stats.text = "%d FPS (%.1f ms) | %s %.1f m/s | %s" % [fps, ms, _stance_label, spd, hz_s]

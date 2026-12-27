@@ -94,6 +94,7 @@ var _mantle_mid: Vector3 = Vector3.ZERO
 var _mantle_end: Vector3 = Vector3.ZERO
 
 var _weapons: Array[WeaponStats] = []
+var _weapon_idx: int = 0
 var _active_weapon: WeaponStats
 var _ammo_mag: int = 30
 var _ammo_reserve: int = 999
@@ -132,10 +133,15 @@ func get_weapon_name() -> String:
 	return _active_weapon.display_name if _active_weapon != null else "CARBINE"
 
 
+func cycle_weapon() -> void:
+	set_active_weapon_index(_weapon_idx + 1)
+
+
 func set_active_weapon_index(idx: int) -> void:
 	if _weapons.is_empty():
 		return
-	_active_weapon = _weapons[posmod(idx, _weapons.size())]
+	_weapon_idx = posmod(idx, _weapons.size())
+	_active_weapon = _weapons[_weapon_idx]
 	_ammo_mag = _active_weapon.mag_size
 	_ammo_reserve = 999
 	_is_reloading = false
