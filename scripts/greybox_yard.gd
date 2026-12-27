@@ -14,6 +14,7 @@ const PAD_CENTER_Y: float = 0.0
 const PAD_THICKNESS: float = 0.03
 const STRIPE_CENTER_Y: float = 0.025
 const STRIPE_THICKNESS: float = 0.014
+const TEX_TILE_M: float = 3.5
 
 var _mat_plain: StandardMaterial3D
 var _mat_apron: StandardMaterial3D
@@ -136,6 +137,14 @@ func _init_materials() -> void:
 	_mat_puff_world = _make_mat(Color(0.84, 0.80, 0.72), 1.0, true)
 	_mat_puff_target = _make_mat(Color(1.0, 0.74, 0.24), 1.0, true)
 
+	_apply_pbr(_mat_plain, "res://assets/textures/murram_dirt", false, Color(0.98, 0.86, 0.74))
+	_apply_pbr(_mat_berm, "res://assets/textures/murram_dirt", false, Color(1.0, 0.90, 0.76))
+	_apply_pbr(_mat_apron, "res://assets/textures/concrete_worn", false, Color(0.92, 0.94, 0.98))
+	_apply_pbr(_mat_tan, "res://assets/textures/camp_wall", false, Color(0.98, 0.93, 0.85))
+	_apply_pbr(_mat_tent, "res://assets/textures/tent_fabric", false, Color(0.84, 0.86, 0.72))
+	_apply_pbr(_mat_steel, "res://assets/textures/metal_roof", true, Color(0.42, 0.44, 0.40))
+	_apply_pbr(_mat_olive, "res://assets/textures/metal_roof", true, Color(0.48, 0.52, 0.39))
+
 	_unit_box = BoxMesh.new()
 	_unit_box.size = Vector3.ONE
 	_cyl_drum = CylinderMesh.new()
@@ -164,6 +173,41 @@ func _make_mat(col: Color, rough: float, unshaded: bool = false) -> StandardMate
 		mat.roughness = rough
 		mat.metallic = 0.0
 	return mat
+
+
+func _apply_pbr(mat: StandardMaterial3D, prefix: String, use_metal_channel: bool = false, tint: Color = Color.WHITE) -> void:
+	var diff_path: String = prefix + "_diff.jpg"
+	var arm_path: String = prefix + "_arm.jpg"
+	var nor_path: String = prefix + "_nor.jpg"
+	if not ResourceLoader.exists(diff_path):
+		return
+	var diff_tex: Texture2D = load(diff_path) as Texture2D
+	if diff_tex == null:
+		return
+	mat.albedo_texture = diff_tex
+	mat.albedo_color = tint
+	mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	if ResourceLoader.exists(arm_path):
+		var arm_tex: Texture2D = load(arm_path) as Texture2D
+		if arm_tex != null:
+			mat.ao_enabled = true
+			mat.ao_texture = arm_tex
+			mat.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+			mat.roughness = 1.0
+			mat.roughness_texture = arm_tex
+			mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+			if use_metal_channel:
+				mat.metallic = 1.0
+				mat.metallic_texture = arm_tex
+				mat.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
+			else:
+				mat.metallic = 0.0
+	if ResourceLoader.exists(nor_path):
+		var nor_tex: Texture2D = load(nor_path) as Texture2D
+		if nor_tex != null:
+			mat.normal_enabled = true
+			mat.normal_scale = 0.75
+			mat.normal_texture = nor_tex
 
 
 func _build_lighting_and_sky() -> void:
@@ -489,7 +533,7 @@ func _build_watchtower() -> void:
 	for sx: float in [-1.85, 1.85]:
 		for sz: float in [-1.85, 1.85]:
 			_add_box(Vector3(tx + sx, 2.80, tz + sz), Vector3(0.22, 5.60, 0.22), _mat_steel, false, true)
-	_add_box(Vector3(tx, 5.68, tz), Vector3(4.8, 0.18, 4.8), _mat_tan, true, false)
+	_add_box(Vector3(tx, 5.68, tz), Vector3(4.8, 0.18, 4.8), _mat_steel, true, false)
 	# 0.95 m parapet walls on South, East, West edges (North entry edge open).
 	_add_box(Vector3(tx, 3.675, tz + 1.91), Vector3(4.0, 0.95, 0.18), _mat_tan, true, true)
 	_add_box(Vector3(tx - 1.91, 3.675, tz), Vector3(0.18, 0.95, 4.0), _mat_tan, true, true)
@@ -613,7 +657,7 @@ func _update_fx_pools(delta: float) -> void:
 	_fx_active = any_active
 
 
-func _queue_mesh(mesh: Mesh, xform: Transform3D, mat: StandardMaterial3D, cast_shadow: bool) -> void:
+func _get_batch_st(mat: StandardMaterial3D, cast_shadow: bool) -> SurfaceTool:
 	var key: String = "%d_%d" % [mat.get_instance_id(), 1 if cast_shadow else 0]
 	var idx: int = int(_batch_map.get(key, -1))
 	if idx == -1:
@@ -624,11 +668,61 @@ func _queue_mesh(mesh: Mesh, xform: Transform3D, mat: StandardMaterial3D, cast_s
 		_batch_sts.append(st)
 		_batch_mats.append(mat)
 		_batch_shadows.append(cast_shadow)
-	_batch_sts[idx].append_from(mesh, 0, xform)
+	return _batch_sts[idx]
+
+
+func _queue_mesh(mesh: Mesh, xform: Transform3D, mat: StandardMaterial3D, cast_shadow: bool) -> void:
+	_get_batch_st(mat, cast_shadow).append_from(mesh, 0, xform)
+
+
+func _queue_box(center: Vector3, size: Vector3, rot: Vector3, mat: StandardMaterial3D, cast_shadow: bool) -> void:
+	var st: SurfaceTool = _get_batch_st(mat, cast_shadow)
+	var rot_basis: Basis = Basis.from_euler(rot)
+	var hx: float = size.x * 0.5
+	var hy: float = size.y * 0.5
+	var hz: float = size.z * 0.5
+	var ux: float = size.x / TEX_TILE_M
+	var uy: float = size.y / TEX_TILE_M
+	var uz: float = size.z / TEX_TILE_M
+	# +Z, -Z, +X, -X, +Y, -Y faces (CW winding viewed from outside).
+	_emit_quad(st, center, rot_basis, Vector3(0.0, 0.0, 1.0), Vector3(-hx, -hy, hz), Vector3(-hx, hy, hz), Vector3(hx, hy, hz), Vector3(hx, -hy, hz), ux, uy)
+	_emit_quad(st, center, rot_basis, Vector3(0.0, 0.0, -1.0), Vector3(hx, -hy, -hz), Vector3(hx, hy, -hz), Vector3(-hx, hy, -hz), Vector3(-hx, -hy, -hz), ux, uy)
+	_emit_quad(st, center, rot_basis, Vector3(1.0, 0.0, 0.0), Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(hx, hy, -hz), Vector3(hx, -hy, -hz), uz, uy)
+	_emit_quad(st, center, rot_basis, Vector3(-1.0, 0.0, 0.0), Vector3(-hx, -hy, -hz), Vector3(-hx, hy, -hz), Vector3(-hx, hy, hz), Vector3(-hx, -hy, hz), uz, uy)
+	_emit_quad(st, center, rot_basis, Vector3(0.0, 1.0, 0.0), Vector3(-hx, hy, hz), Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz), ux, uz)
+	_emit_quad(st, center, rot_basis, Vector3(0.0, -1.0, 0.0), Vector3(-hx, -hy, -hz), Vector3(-hx, -hy, hz), Vector3(hx, -hy, hz), Vector3(hx, -hy, -hz), ux, uz)
+
+
+func _emit_quad(st: SurfaceTool, center: Vector3, rot_basis: Basis, n: Vector3, bl: Vector3, tl: Vector3, tr: Vector3, br: Vector3, u: float, v: float) -> void:
+	var wn: Vector3 = (rot_basis * n).normalized()
+	var w_bl: Vector3 = center + rot_basis * bl
+	var w_tl: Vector3 = center + rot_basis * tl
+	var w_tr: Vector3 = center + rot_basis * tr
+	var w_br: Vector3 = center + rot_basis * br
+	st.set_normal(wn)
+	st.set_uv(Vector2(0.0, v))
+	st.add_vertex(w_bl)
+	st.set_normal(wn)
+	st.set_uv(Vector2(0.0, 0.0))
+	st.add_vertex(w_tl)
+	st.set_normal(wn)
+	st.set_uv(Vector2(u, 0.0))
+	st.add_vertex(w_tr)
+	st.set_normal(wn)
+	st.set_uv(Vector2(0.0, v))
+	st.add_vertex(w_bl)
+	st.set_normal(wn)
+	st.set_uv(Vector2(u, 0.0))
+	st.add_vertex(w_tr)
+	st.set_normal(wn)
+	st.set_uv(Vector2(u, v))
+	st.add_vertex(w_br)
 
 
 func _flush_static_batches() -> void:
 	for i: int in range(_batch_sts.size()):
+		if _batch_mats[i].normal_enabled:
+			_batch_sts[i].generate_tangents()
 		var mi: MeshInstance3D = MeshInstance3D.new()
 		mi.mesh = _batch_sts[i].commit()
 		mi.material_override = _batch_mats[i]
@@ -665,8 +759,7 @@ func _add_box(center: Vector3, size: Vector3, mat: StandardMaterial3D, cast_shad
 
 
 func _add_box_rot(center: Vector3, size: Vector3, mat: StandardMaterial3D, rot: Vector3, cast_shadow: bool = true, collide: bool = true) -> void:
-	var basis: Basis = Basis.from_euler(rot) * Basis.from_scale(size)
-	_queue_mesh(_unit_box, Transform3D(basis, center), mat, cast_shadow)
+	_queue_box(center, size, rot, mat, cast_shadow)
 	if collide:
 		_add_collider_only(center, size, rot)
 
