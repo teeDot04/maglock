@@ -2,10 +2,14 @@ extends CharacterBody3D
 
 # Emitted whenever movement stance changes ("IDLE", "WALK", "SPRINT", "CROUCH", "SLIDE", "PRONE", "DIVE", "AIR", "MANTLE").
 signal stance_changed(stance_label: String)
-# Emitted whenever stubbed weapon ammo/reload/ADS state changes.
+# Emitted whenever weapon ammo/reload/ADS state changes.
 signal weapon_state_changed(mag: int, reserve: int, reloading: bool, ads_active: bool)
 # Emitted with normalized reticle bloom (0.0 = tight, 1.0 = wide) and ADS flag.
 signal reticle_updated(bloom: float, ads_active: bool)
+# Emitted on every fired round for pooled tracers and impact puffs.
+signal shot_fired(start_pos: Vector3, end_pos: Vector3, hit_world: bool, hit_target: bool, is_headshot: bool, is_kill: bool)
+# Emitted whenever a round strikes a target hitbox.
+signal hit_confirmed(is_headshot: bool, is_kill: bool)
 
 # Movement tuning (meters / seconds) aligned with grounded tactical pacing.
 @export var walk_speed: float = 5.0
@@ -54,14 +58,14 @@ const MANTLE_DURATION: float = 0.26
 
 const BASE_FOV: float = 75.0
 const SPRINT_FOV: float = 82.0
-const ADS_FOV: float = 50.0
 const MAX_PITCH_RAD: float = 1.38
-const MAG_CAPACITY: int = 30
-const FIRE_INTERVAL: float = 0.10
-const RELOAD_DURATION: float = 1.40
+const SFX_MIX_RATE: int = 22050
 
-# World collision mask (layer 1 = static yard geometry, layer 2 = player).
+const WeaponStatsScript: GDScript = preload("res://scripts/weapon_stats.gd")
+
+# Collision masks: layer 1 = static yard geometry, layer 2 = player, layer 3 (value 4) = targets.
 const WORLD_COLLISION_MASK: int = 1
+const SHOT_COLLISION_MASK: int = 5
 
 # Scene nodes constructed in code to keep scenes minimal and immune to SubResource errors.
 var _collider: CollisionShape3D
@@ -70,6 +74,11 @@ var _head: Node3D
 var _camera: Camera3D
 var _weapon_pivot: Node3D
 var _muzzle_flash: MeshInstance3D
+var _sfx_shot_player: AudioStreamPlayer
+var _sfx_hit_player: AudioStreamPlayer
+var _sfx_shot: AudioStreamWAV
+var _sfx_hit: AudioStreamWAV
+var _sfx_head: AudioStreamWAV
 
 # Touch & desktop input state.
 var _touch_move: Vector2 = Vector2.ZERO
@@ -109,9 +118,12 @@ var _mantle_start: Vector3 = Vector3.ZERO
 var _mantle_mid: Vector3 = Vector3.ZERO
 var _mantle_end: Vector3 = Vector3.ZERO
 
-# Stubbed weapon feedback state.
-var _ammo_mag: int = MAG_CAPACITY
-var _ammo_reserve: int = 120
+# Active weapon profile & feedback state.
+var _weapons: Array[WeaponStats] = []
+var _weapon_idx: int = 0
+var _active_weapon: WeaponStats
+var _ammo_mag: int = 30
+var _ammo_reserve: int = 999
 var _is_reloading: bool = false
 var _reload_timer: float = 0.0
 var _fire_cd: float = 0.0
@@ -119,6 +131,7 @@ var _recoil_pitch: float = 0.0
 var _kick_back: float = 0.0
 var _muzzle_timer: float = 0.0
 var _ads_blend: float = 0.0
+var _current_base_fov: float = BASE_FOV
 var _bob_phase: float = 0.0
 var _bloom: float = 0.0
 var _last_emitted_bloom: float = -1.0
@@ -133,7 +146,101 @@ func _ready() -> void:
 	up_direction = Vector3.UP
 	# Keep desktop mouse capture strictly off on touch devices.
 	_desktop_enabled = not DisplayServer.is_touchscreen_available()
+	_init_weapons()
 	_build_player_rig()
+	_build_sfx_bank()
+	_emit_weapon_state()
+
+
+func _init_weapons() -> void:
+	_weapons.clear()
+	for entry: Variant in WeaponStatsScript.get_roster():
+		var w: WeaponStats = entry as WeaponStats
+		if w != null:
+			_weapons.append(w)
+	_weapon_idx = 0
+	_active_weapon = _weapons[0]
+	_ammo_mag = _active_weapon.mag_size
+	_ammo_reserve = 999
+
+
+func _build_sfx_bank() -> void:
+	_sfx_shot = _make_shot_wav(0.09)
+	_sfx_hit = _make_ping_wav(0.04, 950.0, 0.0, 70.0, 0.60)
+	_sfx_head = _make_ping_wav(0.07, 1650.0, 2475.0, 46.0, 0.72)
+
+	_sfx_shot_player = AudioStreamPlayer.new()
+	_sfx_shot_player.max_polyphony = 4
+	_sfx_shot_player.volume_db = -6.0
+	_sfx_shot_player.stream = _sfx_shot
+	add_child(_sfx_shot_player)
+
+	_sfx_hit_player = AudioStreamPlayer.new()
+	_sfx_hit_player.max_polyphony = 2
+	_sfx_hit_player.volume_db = -4.0
+	_sfx_hit_player.stream = _sfx_hit
+	add_child(_sfx_hit_player)
+
+
+func _make_shot_wav(duration: float) -> AudioStreamWAV:
+	var count: int = int(duration * float(SFX_MIX_RATE))
+	var data: PackedByteArray = PackedByteArray()
+	data.resize(count * 2)
+	var prev: float = 0.0
+	for i: int in range(count):
+		var t: float = float(i) / float(SFX_MIX_RATE)
+		var env: float = exp(-t * 42.0)
+		var raw_noise: float = randf_range(-1.0, 1.0)
+		# Light one-pole low-pass keeps the burst punchy instead of harsh hiss.
+		prev = lerpf(prev, raw_noise, 0.42)
+		var thump: float = sin(TAU * 135.0 * t) * exp(-t * 32.0) * 0.45
+		var sample: float = clampf((prev * 0.90 + thump) * env * 0.92, -1.0, 1.0)
+		data.encode_s16(i * 2, clampi(int(sample * 32767.0), -32768, 32767))
+	var wav: AudioStreamWAV = AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = SFX_MIX_RATE
+	wav.stereo = false
+	wav.data = data
+	return wav
+
+
+func _make_ping_wav(duration: float, freq_a: float, freq_b: float, decay: float, gain: float) -> AudioStreamWAV:
+	var count: int = int(duration * float(SFX_MIX_RATE))
+	var data: PackedByteArray = PackedByteArray()
+	data.resize(count * 2)
+	for i: int in range(count):
+		var t: float = float(i) / float(SFX_MIX_RATE)
+		var env: float = exp(-t * decay)
+		var sig: float = sin(TAU * freq_a * t)
+		if freq_b > 0.0:
+			sig += sin(TAU * freq_b * t) * 0.28
+		var sample: float = clampf(sig * env * gain, -1.0, 1.0)
+		data.encode_s16(i * 2, clampi(int(sample * 32767.0), -32768, 32767))
+	var wav: AudioStreamWAV = AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = SFX_MIX_RATE
+	wav.stereo = false
+	wav.data = data
+	return wav
+
+
+func get_weapon_name() -> String:
+	return _active_weapon.display_name if _active_weapon != null else "CARBINE"
+
+
+func set_active_weapon_index(idx: int) -> void:
+	if _weapons.is_empty():
+		return
+	var wrapped: int = posmod(idx, _weapons.size())
+	_weapon_idx = wrapped
+	_active_weapon = _weapons[_weapon_idx]
+	_ammo_mag = _active_weapon.mag_size
+	_ammo_reserve = 999
+	_is_reloading = false
+	_reload_timer = 0.0
+	_fire_cd = 0.0
+	_bloom = 0.0
+	_last_emitted_bloom = -1.0
 	_emit_weapon_state()
 
 
@@ -321,10 +428,12 @@ func toggle_ads() -> void:
 
 
 func trigger_reload() -> void:
-	if _is_reloading or _is_diving or _ammo_mag >= MAG_CAPACITY or _ammo_reserve <= 0:
+	if _active_weapon == null:
+		return
+	if _is_reloading or _is_diving or _ammo_mag >= _active_weapon.mag_size or _ammo_reserve <= 0:
 		return
 	_is_reloading = true
-	_reload_timer = RELOAD_DURATION
+	_reload_timer = _active_weapon.reload_duration
 	_touch_ads = false
 	_desktop_ads = false
 	_emit_weapon_state()
@@ -422,7 +531,7 @@ func _is_sprinting_intent() -> bool:
 
 
 func _is_ads_active() -> bool:
-	return (_touch_ads or _desktop_ads) and not _touch_hip_firing and not _is_reloading and not _is_mantling and not _is_diving
+	return (_touch_ads or _desktop_ads) and not _is_reloading and not _is_mantling and not _is_diving
 
 
 func _start_slide() -> void:
@@ -642,16 +751,20 @@ func _update_capsule_and_camera(delta: float) -> void:
 	_camera.rotation.x = clampf(_pitch + _recoil_pitch + _dive_pitch_offset, -MAX_PITCH_RAD, MAX_PITCH_RAD)
 	_camera.rotation.z = lerpf(_camera.rotation.z, target_roll, clampf(10.0 * delta, 0.0, 1.0))
 
-	# FOV blend (ADS zooms in; sprint/slide/dive widen slightly).
+	# FOV blend (ADS zooms in; sprint/slide/dive widen smoothly without snapping on jump).
 	var ads_target: float = 1.0 if _is_ads_active() else 0.0
 	_ads_blend = lerpf(_ads_blend, ads_target, clampf(14.0 * delta, 0.0, 1.0))
 	var horiz_spd: float = Vector2(velocity.x, velocity.z).length()
-	var sprinting_fast: bool = is_on_floor() and _is_sprinting_intent() and horiz_spd > walk_speed + 0.8
-	var base_fov: float = SPRINT_FOV if (sprinting_fast or _is_sliding or _is_diving) else BASE_FOV
-	_camera.fov = lerpf(base_fov, ADS_FOV, _ads_blend)
+	var sprinting_fast: bool = _is_sprinting_intent() and horiz_spd > walk_speed + 0.8
+	var target_base_fov: float = SPRINT_FOV if (sprinting_fast or _is_sliding or _is_diving) else BASE_FOV
+	_current_base_fov = lerpf(_current_base_fov, target_base_fov, clampf(8.0 * delta, 0.0, 1.0))
+	var target_ads_fov: float = _active_weapon.ads_fov if _active_weapon != null else 50.0
+	_camera.fov = lerpf(_current_base_fov, target_ads_fov, _ads_blend)
 
 
 func _update_weapon_stub(delta: float) -> void:
+	if _active_weapon == null:
+		return
 	if _fire_cd > 0.0:
 		_fire_cd = maxf(0.0, _fire_cd - delta)
 	if _muzzle_timer > 0.0:
@@ -661,23 +774,25 @@ func _update_weapon_stub(delta: float) -> void:
 	if _is_reloading:
 		_reload_timer -= delta
 		if _reload_timer <= 0.0:
-			var need: int = MAG_CAPACITY - _ammo_mag
+			var need: int = _active_weapon.mag_size - _ammo_mag
 			var take: int = mini(need, _ammo_reserve)
 			_ammo_mag += take
 			_ammo_reserve -= take
 			_is_reloading = false
 			_emit_weapon_state()
 
-	# Stubbed dry-fire loop (recoil kick + flash + reticle bloom).
+	# Hitscan firing loop (recoil kick + muzzle flash + reticle bloom + raycast + pooled FX signals).
 	var firing_now: bool = _touch_firing or _touch_hip_firing or _desktop_firing
 	if firing_now and not _is_reloading and not _is_mantling and _fire_cd <= 0.0:
 		if _ammo_mag > 0:
+			var ads_firing: bool = _is_ads_active()
 			_ammo_mag -= 1
-			_fire_cd = FIRE_INTERVAL
+			_fire_cd = _active_weapon.fire_interval
 			_muzzle_timer = 0.045
 			_kick_back = 1.0
-			_recoil_pitch += 0.011 if _is_ads_active() else 0.019
-			_bloom = minf(1.0, _bloom + (0.14 if _is_ads_active() else 0.28))
+			_fire_shot(ads_firing)
+			_recoil_pitch += _active_weapon.recoil_pitch_ads if ads_firing else _active_weapon.recoil_pitch_hip
+			_bloom = minf(1.0, _bloom + (_active_weapon.bloom_per_shot_ads if ads_firing else _active_weapon.bloom_per_shot_hip))
 			_emit_weapon_state()
 		else:
 			trigger_reload()
@@ -704,14 +819,62 @@ func _update_weapon_stub(delta: float) -> void:
 	var bob_x: float = sin(_bob_phase) * 0.009 * bob_scale
 	var bob_y: float = absf(cos(_bob_phase)) * 0.012 * bob_scale
 	var hip_pos: Vector3 = Vector3(0.20, -0.17, -0.34)
-	var ads_pos: Vector3 = Vector3(0.0, -0.088, -0.22)
+	var ads_pos: Vector3 = Vector3(0.0, -0.065, -0.22)
 	var reload_drop: float = 0.0
 	if _is_reloading:
-		var rt: float = clampf(1.0 - (_reload_timer / RELOAD_DURATION), 0.0, 1.0)
+		var rt: float = clampf(1.0 - (_reload_timer / _active_weapon.reload_duration), 0.0, 1.0)
 		reload_drop = sin(rt * PI) * 0.16
 
 	_weapon_pivot.position = hip_pos.lerp(ads_pos, _ads_blend) + Vector3(bob_x, -bob_y - reload_drop, _kick_back * 0.04)
 	_weapon_pivot.rotation = Vector3(_kick_back * 0.055 - (0.35 if _is_reloading else 0.0), 0.0, -0.18 if _is_sliding else (0.14 if _is_diving else 0.0))
+
+
+func _fire_shot(ads_active: bool) -> void:
+	if _sfx_shot_player != null and _sfx_shot != null:
+		_sfx_shot_player.stream = _sfx_shot
+		_sfx_shot_player.pitch_scale = randf_range(0.94, 1.06)
+		_sfx_shot_player.play()
+
+	var origin: Vector3 = _camera.global_position
+	var cam_basis: Basis = _camera.global_transform.basis
+	var max_deg: float = _active_weapon.max_spread_deg_ads if ads_active else _active_weapon.max_spread_deg_hip
+	var spread_deg: float = max_deg * (0.25 + _bloom * 0.75)
+	var spread_rad: float = deg_to_rad(spread_deg) * sqrt(randf())
+	var roll_ang: float = randf() * TAU
+	var dir: Vector3 = -cam_basis.z
+	dir = dir.rotated(cam_basis.x, sin(roll_ang) * spread_rad)
+	dir = dir.rotated(cam_basis.y, cos(roll_ang) * spread_rad)
+	dir = dir.normalized()
+
+	var end_pos: Vector3 = origin + dir * _active_weapon.range_m
+	var start_pos: Vector3 = _muzzle_flash.global_position if _muzzle_flash != null else (origin + dir * 0.45 + cam_basis.x * 0.08 - cam_basis.y * 0.06)
+
+	var space: PhysicsDirectSpaceState3D = get_world_3d().direct_space_state
+	var exclude: Array[RID] = [get_rid()]
+	var query: PhysicsRayQueryParameters3D = PhysicsRayQueryParameters3D.create(origin, end_pos, SHOT_COLLISION_MASK, exclude)
+	var hit: Dictionary = space.intersect_ray(query)
+	if hit.is_empty():
+		shot_fired.emit(start_pos, end_pos, false, false, false, false)
+		return
+
+	var hit_pos: Vector3 = hit["position"] as Vector3
+	var collider: Object = hit["collider"] as Object
+	if collider != null and collider.has_meta("target_ref"):
+		var target_node: Node = collider.get_meta("target_ref") as Node
+		var is_head: bool = bool(collider.get_meta("is_head", false))
+		var dmg: float = _active_weapon.damage * (_active_weapon.headshot_mult if is_head else 1.0)
+		var is_kill: bool = false
+		if target_node != null and target_node.has_method("apply_hit"):
+			is_kill = bool(target_node.call("apply_hit", dmg, is_head))
+		if _sfx_hit_player != null:
+			_sfx_hit_player.stream = _sfx_head if is_head else _sfx_hit
+			_sfx_hit_player.pitch_scale = randf_range(0.94, 1.06)
+			_sfx_hit_player.play()
+		hit_confirmed.emit(is_head, is_kill)
+		shot_fired.emit(start_pos, hit_pos, false, true, is_head, is_kill)
+		return
+
+	shot_fired.emit(start_pos, hit_pos, true, false, false, false)
 
 
 func get_stance_label() -> String:

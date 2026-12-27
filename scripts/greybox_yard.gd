@@ -3,6 +3,12 @@ extends Node3D
 const PlayerControllerScript: GDScript = preload("res://scripts/player_controller.gd")
 const TouchControlsScript: GDScript = preload("res://scripts/touch_controls.gd")
 const UpdateCheckerScript: GDScript = preload("res://scripts/update_checker.gd")
+const RangeTargetScript: GDScript = preload("res://scripts/range_target.gd")
+
+const TRACER_POOL_SIZE: int = 10
+const TRACER_LIFETIME: float = 0.065
+const PUFF_POOL_SIZE: int = 12
+const PUFF_LIFETIME: float = 0.14
 
 # Shared neutral matte materials (~6 materials total for an honest 60 FPS Mobile baseline).
 var _mat_floor: StandardMaterial3D
@@ -11,10 +17,15 @@ var _mat_mantle: StandardMaterial3D
 var _mat_slide: StandardMaterial3D
 var _mat_ramp: StandardMaterial3D
 var _mat_marker: StandardMaterial3D
+# Shared unshaded FX materials (match muzzle flash shader mode to avoid first-shot stutter).
+var _mat_tracer: StandardMaterial3D
+var _mat_puff_world: StandardMaterial3D
+var _mat_puff_target: StandardMaterial3D
 
 var _env: Environment
 var _sun: DirectionalLight3D
 var _player: CharacterBody3D
+var _touch_ui: Control
 var _hud_stats: Label
 var _hud_weapon: Label
 var _btn_shd: Button
@@ -30,6 +41,18 @@ var _update_url: String = ""
 var _update_checker: Node
 var _hud_timer: float = 0.0
 var _stance_label: String = "IDLE"
+var _kills: int = 0
+var _last_mag: int = 30
+var _last_reserve: int = 999
+var _last_reloading: bool = false
+var _last_ads: bool = false
+
+var _tracer_nodes: Array[MeshInstance3D] = []
+var _tracer_timers: Array[float] = []
+var _tracer_cursor: int = 0
+var _puff_nodes: Array[MeshInstance3D] = []
+var _puff_timers: Array[float] = []
+var _puff_cursor: int = 0
 
 
 func _ready() -> void:
@@ -37,12 +60,15 @@ func _ready() -> void:
 	_init_materials()
 	_build_lighting_and_sky()
 	_build_greybox_geometry()
+	_build_range_targets()
+	_build_fx_pools()
 	_spawn_player_and_controls()
 	_build_hud()
 	_setup_update_checker()
 
 
 func _process(delta: float) -> void:
+	_update_fx_pools(delta)
 	_hud_timer += delta
 	if _hud_timer >= 0.25:
 		_hud_timer = 0.0
@@ -58,6 +84,16 @@ func _init_materials() -> void:
 	_mat_slide = _make_matte(Color(0.30, 0.46, 0.58), 0.86)
 	_mat_ramp = _make_matte(Color(0.42, 0.43, 0.40), 0.88)
 	_mat_marker = _make_matte(Color(0.78, 0.78, 0.74), 0.92)
+	_mat_tracer = _make_unshaded(Color(1.0, 0.90, 0.58))
+	_mat_puff_world = _make_unshaded(Color(0.84, 0.82, 0.76))
+	_mat_puff_target = _make_unshaded(Color(1.0, 0.74, 0.24))
+
+
+func _make_unshaded(col: Color) -> StandardMaterial3D:
+	var mat: StandardMaterial3D = StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.albedo_color = col
+	return mat
 
 
 func _make_matte(col: Color, rough: float) -> StandardMaterial3D:
@@ -153,6 +189,66 @@ func _build_greybox_geometry() -> void:
 			_add_box(Vector3(0.0, 0.015, z_pos), Vector3(12.0, 0.03, 0.18), _mat_marker, false, false)
 
 
+func _build_range_targets() -> void:
+	var positions: Array[Vector3] = [
+		Vector3(-2.4, 0.0, 12.0),
+		Vector3(2.8, 0.0, 2.0),
+		Vector3(-5.0, 0.0, -8.0),
+		Vector3(3.5, 0.0, -18.0),
+		Vector3(0.0, 0.0, -15.4),
+		Vector3(10.2, 2.4, -3.0),
+	]
+	for pos: Vector3 in positions:
+		var target: Node3D = RangeTargetScript.new()
+		target.position = pos
+		target.rotation.y = 0.0
+		add_child(target)
+
+
+func _build_fx_pools() -> void:
+	var tracer_mesh: BoxMesh = BoxMesh.new()
+	tracer_mesh.size = Vector3(0.016, 0.016, 1.0)
+	for _i: int in range(TRACER_POOL_SIZE):
+		var beam: MeshInstance3D = MeshInstance3D.new()
+		beam.mesh = tracer_mesh
+		beam.material_override = _mat_tracer
+		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		beam.visible = false
+		add_child(beam)
+		_tracer_nodes.append(beam)
+		_tracer_timers.append(0.0)
+
+	var puff_mesh: BoxMesh = BoxMesh.new()
+	puff_mesh.size = Vector3(0.11, 0.11, 0.11)
+	for _i: int in range(PUFF_POOL_SIZE):
+		var puff: MeshInstance3D = MeshInstance3D.new()
+		puff.mesh = puff_mesh
+		puff.material_override = _mat_puff_world
+		puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		puff.visible = false
+		add_child(puff)
+		_puff_nodes.append(puff)
+		_puff_timers.append(0.0)
+
+
+func _update_fx_pools(delta: float) -> void:
+	for i: int in range(_tracer_timers.size()):
+		if _tracer_timers[i] > 0.0:
+			_tracer_timers[i] = maxf(0.0, _tracer_timers[i] - delta)
+			if _tracer_timers[i] <= 0.0:
+				_tracer_nodes[i].visible = false
+
+	for i: int in range(_puff_timers.size()):
+		if _puff_timers[i] > 0.0:
+			_puff_timers[i] = maxf(0.0, _puff_timers[i] - delta)
+			if _puff_timers[i] <= 0.0:
+				_puff_nodes[i].visible = false
+			else:
+				var u: float = _puff_timers[i] / PUFF_LIFETIME
+				var s: float = lerpf(0.25, 1.0, u)
+				_puff_nodes[i].scale = Vector3(s, s, s)
+
+
 func _add_box(center: Vector3, size: Vector3, mat: StandardMaterial3D, cast_shadow: bool = true, collide: bool = true) -> void:
 	var mesh_inst: MeshInstance3D = MeshInstance3D.new()
 	var box_mesh: BoxMesh = BoxMesh.new()
@@ -219,25 +315,27 @@ func _spawn_player_and_controls() -> void:
 	ui_layer.layer = 10
 	add_child(ui_layer)
 
-	var touch_ui: Control = TouchControlsScript.new()
-	ui_layer.add_child(touch_ui)
+	_touch_ui = TouchControlsScript.new()
+	ui_layer.add_child(_touch_ui)
 
 	# Wire touch controls directly into player controller (decoupled via signals).
-	touch_ui.connect("move_updated", Callable(_player, "set_touch_move"))
-	touch_ui.connect("look_dragged", Callable(_player, "add_touch_look"))
-	touch_ui.connect("fire_changed", Callable(_player, "set_touch_firing"))
-	touch_ui.connect("hip_fire_changed", Callable(_player, "set_touch_hip_firing"))
-	touch_ui.connect("jump_pressed", Callable(_player, "trigger_jump_or_mantle"))
-	touch_ui.connect("crouch_pressed", Callable(_player, "trigger_crouch_or_slide"))
-	touch_ui.connect("prone_pressed", Callable(_player, "trigger_prone_or_dive"))
-	touch_ui.connect("ads_toggled", Callable(_player, "toggle_ads"))
-	touch_ui.connect("reload_pressed", Callable(_player, "trigger_reload"))
+	_touch_ui.connect("move_updated", Callable(_player, "set_touch_move"))
+	_touch_ui.connect("look_dragged", Callable(_player, "add_touch_look"))
+	_touch_ui.connect("fire_changed", Callable(_player, "set_touch_firing"))
+	_touch_ui.connect("hip_fire_changed", Callable(_player, "set_touch_hip_firing"))
+	_touch_ui.connect("jump_pressed", Callable(_player, "trigger_jump_or_mantle"))
+	_touch_ui.connect("crouch_pressed", Callable(_player, "trigger_crouch_or_slide"))
+	_touch_ui.connect("prone_pressed", Callable(_player, "trigger_prone_or_dive"))
+	_touch_ui.connect("ads_toggled", Callable(_player, "toggle_ads"))
+	_touch_ui.connect("reload_pressed", Callable(_player, "trigger_reload"))
 
-	_player.connect("weapon_state_changed", Callable(touch_ui, "set_weapon_visuals"))
-	_player.connect("stance_changed", Callable(touch_ui, "set_stance_visual"))
-	_player.connect("reticle_updated", Callable(touch_ui, "set_reticle_state"))
+	_player.connect("weapon_state_changed", Callable(_touch_ui, "set_weapon_visuals"))
+	_player.connect("stance_changed", Callable(_touch_ui, "set_stance_visual"))
+	_player.connect("reticle_updated", Callable(_touch_ui, "set_reticle_state"))
 	_player.connect("stance_changed", Callable(self, "_on_stance_changed"))
 	_player.connect("weapon_state_changed", Callable(self, "_on_weapon_state_changed"))
+	_player.connect("shot_fired", Callable(self, "_on_shot_fired"))
+	_player.connect("hit_confirmed", Callable(self, "_on_hit_confirmed"))
 
 
 func _build_hud() -> void:
@@ -277,10 +375,10 @@ func _build_hud() -> void:
 	_btn_aa.pressed.connect(_on_toggle_aa)
 	dbg_row.add_child(_btn_aa)
 
-	# Top-right stubbed weapon readout.
+	# Top-right active weapon & kill counter readout.
 	_hud_weapon = Label.new()
 	_hud_weapon.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	_hud_weapon.offset_left = -210.0
+	_hud_weapon.offset_left = -290.0
 	_hud_weapon.offset_right = -18.0
 	_hud_weapon.offset_top = 12.0
 	_hud_weapon.offset_bottom = 44.0
@@ -304,7 +402,7 @@ func _build_hud() -> void:
 	hud_layer.add_child(_update_btn)
 
 	_refresh_stats_label()
-	_on_weapon_state_changed(30, 120, false, false)
+	_on_weapon_state_changed(30, 999, false, false)
 
 
 func _setup_update_checker() -> void:
@@ -338,10 +436,51 @@ func _on_stance_changed(stance_label: String) -> void:
 
 
 func _on_weapon_state_changed(mag: int, reserve: int, reloading: bool, ads_active: bool) -> void:
+	_last_mag = mag
+	_last_reserve = reserve
+	_last_reloading = reloading
+	_last_ads = ads_active
+	_refresh_weapon_label()
+
+
+func _refresh_weapon_label() -> void:
 	if _hud_weapon == null:
 		return
-	var suffix: String = "  [RELOAD]" if reloading else ("  [ADS]" if ads_active else "")
-	_hud_weapon.text = "STUB  %02d / %03d%s" % [mag, reserve, suffix]
+	var w_name: String = String(_player.call("get_weapon_name")) if _player != null else "CARBINE"
+	var suffix: String = "  [RELOAD]" if _last_reloading else ("  [ADS]" if _last_ads else "")
+	_hud_weapon.text = "%s  %02d / %03d  |  K:%d%s" % [w_name, _last_mag, _last_reserve, _kills, suffix]
+
+
+func _on_shot_fired(start_pos: Vector3, end_pos: Vector3, hit_world: bool, hit_target: bool, _is_headshot: bool, _is_kill: bool) -> void:
+	var diff: Vector3 = end_pos - start_pos
+	var dist: float = diff.length()
+	if dist > 0.15 and not _tracer_nodes.is_empty():
+		var beam: MeshInstance3D = _tracer_nodes[_tracer_cursor]
+		_tracer_timers[_tracer_cursor] = TRACER_LIFETIME
+		_tracer_cursor = (_tracer_cursor + 1) % _tracer_nodes.size()
+		var dir: Vector3 = diff / dist
+		var up_ref: Vector3 = Vector3.RIGHT if absf(dir.dot(Vector3.UP)) > 0.98 else Vector3.UP
+		beam.position = (start_pos + end_pos) * 0.5
+		beam.look_at(end_pos, up_ref)
+		beam.scale = Vector3(1.0, 1.0, dist)
+		beam.visible = true
+
+	if (hit_world or hit_target) and not _puff_nodes.is_empty():
+		var puff: MeshInstance3D = _puff_nodes[_puff_cursor]
+		_puff_timers[_puff_cursor] = PUFF_LIFETIME
+		_puff_cursor = (_puff_cursor + 1) % _puff_nodes.size()
+		puff.material_override = _mat_puff_target if hit_target else _mat_puff_world
+		puff.position = end_pos
+		puff.scale = Vector3.ONE * (1.25 if hit_target else 1.0)
+		puff.visible = true
+
+
+func _on_hit_confirmed(is_headshot: bool, is_kill: bool) -> void:
+	if _touch_ui != null:
+		_touch_ui.call("set_hit_marker", is_headshot, is_kill)
+	if is_kill:
+		_kills += 1
+		_refresh_weapon_label()
 
 
 func _make_profiler_btn(label_text: String) -> Button:

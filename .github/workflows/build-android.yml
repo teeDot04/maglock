@@ -287,7 +287,7 @@ jobs:
           if [ -f "scripts/update_checker.gd" ]; then
             godot --headless --path . --check-only --script res://scripts/update_checker.gd 2>&1 | tee -a build/logs/check-script.log
           fi
-          for s in scripts/player_controller.gd scripts/touch_controls.gd scripts/greybox_yard.gd; do
+          for s in scripts/weapon_stats.gd scripts/range_target.gd scripts/player_controller.gd scripts/touch_controls.gd scripts/greybox_yard.gd; do
             if [ -f "${s}" ]; then
               godot --headless --path . --check-only --script "res://${s}" 2>&1 | tee -a build/logs/check-script.log
             fi

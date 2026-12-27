@@ -67,6 +67,9 @@ var _jump_flash: float = 0.0
 var _crouch_flash: float = 0.0
 var _prone_flash: float = 0.0
 var _reload_flash: float = 0.0
+var _hit_marker_timer: float = 0.0
+var _hit_marker_head: bool = false
+var _hit_marker_kill: bool = false
 
 # Computed button centers & radii (viewport coordinates, safe-area adjusted).
 var _ui_unit: float = 1.0
@@ -123,6 +126,13 @@ func set_reticle_state(bloom: float, ads_active: bool) -> void:
 	queue_redraw()
 
 
+func set_hit_marker(is_headshot: bool, is_kill: bool) -> void:
+	_hit_marker_head = is_headshot
+	_hit_marker_kill = is_kill
+	_hit_marker_timer = 0.22 if (is_headshot or is_kill) else 0.14
+	queue_redraw()
+
+
 func _process(delta: float) -> void:
 	var dirty: bool = false
 	if _jump_flash > 0.0:
@@ -136,6 +146,9 @@ func _process(delta: float) -> void:
 		dirty = true
 	if _reload_flash > 0.0:
 		_reload_flash = maxf(0.0, _reload_flash - delta * 5.0)
+		dirty = true
+	if _hit_marker_timer > 0.0:
+		_hit_marker_timer = maxf(0.0, _hit_marker_timer - delta)
 		dirty = true
 	if _reloading:
 		_reload_elapsed = minf(_reload_elapsed + delta, RELOAD_VISUAL_DURATION)
@@ -333,7 +346,10 @@ func _handle_touch_up(idx: int) -> void:
 
 func _draw() -> void:
 	var vp: Vector2 = get_viewport_rect().size
-	_draw_crosshair(vp * 0.5)
+	var center: Vector2 = vp * 0.5
+	_draw_crosshair(center)
+	if _hit_marker_timer > 0.0:
+		_draw_hit_marker(center)
 	_draw_joystick()
 
 	var fire_active: bool = _fire_idx != -1
@@ -392,6 +408,34 @@ func _draw_crosshair(c: Vector2) -> void:
 
 	draw_circle(c, 2.8, shadow_col)
 	draw_circle(c, 1.6, COL_ACCENT if _reticle_ads else ret_col)
+
+
+func _draw_hit_marker(c: Vector2) -> void:
+	var max_t: float = 0.22 if (_hit_marker_head or _hit_marker_kill) else 0.14
+	var t: float = clampf(_hit_marker_timer / max_t, 0.0, 1.0)
+	var col: Color
+	if _hit_marker_kill:
+		col = Color(0.98, 0.28, 0.22, t)
+	elif _hit_marker_head:
+		col = Color(COL_ACCENT.r, COL_ACCENT.g, COL_ACCENT.b, t)
+	else:
+		col = Color(1.0, 1.0, 1.0, t)
+	var shadow_col: Color = Color(0.0, 0.0, 0.0, 0.45 * t)
+	var inner: float = (6.0 if (_hit_marker_head or _hit_marker_kill) else 5.0) + (1.0 - t) * 3.5
+	var seg_len: float = 8.5 if (_hit_marker_head or _hit_marker_kill) else 6.5
+	var width: float = 2.6 if (_hit_marker_head or _hit_marker_kill) else 2.1
+	var diag: float = 0.70710678
+	var dirs: Array[Vector2] = [
+		Vector2(-diag, -diag),
+		Vector2(diag, -diag),
+		Vector2(-diag, diag),
+		Vector2(diag, diag),
+	]
+	for d: Vector2 in dirs:
+		var a: Vector2 = c + d * inner
+		var b: Vector2 = c + d * (inner + seg_len)
+		draw_line(a, b, shadow_col, width + 1.4, true)
+		draw_line(a, b, col, width, true)
 
 
 func _draw_joystick() -> void:
