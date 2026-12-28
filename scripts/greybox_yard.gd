@@ -455,6 +455,7 @@ func _build_greybox_geometry() -> void:
 	_build_helipad_and_chopper()
 	_build_south_gate_and_trucks()
 	_build_watchtower()
+	_build_glb_props()
 	_build_plains_vegetation()
 	_build_rocks_and_grass()
 	_build_range_tracks()
@@ -708,14 +709,8 @@ func _build_ops_zone() -> void:
 	for ax: float in [-0.38, 0.0, 0.38]:
 		_add_box(Vector3(-13.0 + ax, 3.0, -15.0), Vector3(0.04, 2.40, 0.04), _mat_steel, false, false)
 
-	# Field Gear Tent at (-15.8, 0.0, 12.2) (5.2 x 2.7 x 4.2 m).
-	var tx: float = -15.8
-	var tz: float = 12.2
-	for sx: float in [-2.55, 2.55]:
-		for sz: float in [-2.05, 2.05]:
-			_add_box(Vector3(tx + sx, 1.05, tz + sz), Vector3(0.14, 2.10, 0.14), _mat_steel, false, true)
-	_add_box_rot(Vector3(tx - 1.35, 2.38, tz), Vector3(2.90, 0.12, 4.4), _mat_tent, Vector3(0.0, 0.0, 0.24), true, false)
-	_add_box_rot(Vector3(tx + 1.35, 2.38, tz), Vector3(2.90, 0.12, 4.4), _mat_tent, Vector3(0.0, 0.0, -0.24), true, false)
+	# Jungle tent replacing the primitive field gear tent, facing east (+X).
+	_place_glb("res://assets/models/jungle_tent.glb", Vector3(-21.5, 0.0, 19.0), 90.0, 3.2, true, true)
 
 
 func _build_solar_building(origin: Vector3, sz: Vector3) -> void:
@@ -795,20 +790,98 @@ func _build_armored_truck(pos: Vector3) -> void:
 
 
 func _build_watchtower() -> void:
-	var tx: float = 17.5
-	var tz: float = 17.5
-	# 4.0 x 4.0 m deck top y = 3.2 m + 4 steel corner legs + corrugated roof at y = 5.6 m.
-	_add_box(Vector3(tx, 3.08, tz), Vector3(4.0, 0.24, 4.0), _mat_apron, true, true)
-	for sx: float in [-1.85, 1.85]:
-		for sz: float in [-1.85, 1.85]:
-			_add_box(Vector3(tx + sx, 2.80, tz + sz), Vector3(0.22, 5.60, 0.22), _mat_steel, false, true)
-	_add_box(Vector3(tx, 5.68, tz), Vector3(4.8, 0.18, 4.8), _mat_roof, true, false)
-	# 0.95 m parapet walls on South, East, West edges (North entry edge open).
-	_add_box(Vector3(tx, 3.675, tz + 1.91), Vector3(4.0, 0.95, 0.18), _mat_tan, true, true)
-	_add_box(Vector3(tx - 1.91, 3.675, tz), Vector3(0.18, 0.95, 4.0), _mat_tan, true, true)
-	_add_box(Vector3(tx + 1.91, 3.675, tz), Vector3(0.18, 0.95, 4.0), _mat_tan, true, true)
-	# Flush walkable ramp rising from (17.5, 0.0, 7.5) to (17.5, 3.2, 15.5).
-	_add_ramp(tx, 7.5, 15.5, 3.2, 2.2, 0.22, _mat_apron, true)
+	_place_glb("res://assets/models/watch_tower_remastered_wide.glb", Vector3(24.5, 0.0, 24.0), 0.0, 6.2, true, true)
+
+
+func _build_glb_props() -> void:
+	_place_glb("res://assets/models/military_cooler.glb", Vector3(-4.8, 0.0, 16.5), 0.0, 0.6, false, false)
+	_place_glb("res://assets/models/simple_military_box.glb", Vector3(10.5, 0.0, 4.0), 0.0, 0.75, false, true)
+	_place_glb("res://assets/models/simple_military_box.glb", Vector3(-14.5, 0.0, 17.5), 0.0, 0.75, false, true)
+	_place_glb("res://assets/models/standard_firing_target.glb", Vector3(2.5, 0.0, -24.5), 0.0, 1.6, false, false)
+
+
+func _place_glb(path: String, pos: Vector3, yaw_deg: float, target_height: float, cast_shadow: bool, add_box_collider: bool) -> Node3D:
+	if not ResourceLoader.exists(path):
+		push_warning("Missing GLB resource: %s" % path)
+		return null
+	var packed: PackedScene = load(path) as PackedScene
+	if packed == null:
+		push_warning("Failed to load GLB PackedScene: %s" % path)
+		return null
+	var instance: Node3D = packed.instantiate() as Node3D
+	if instance == null:
+		push_warning("GLB root is not Node3D: %s" % path)
+		return null
+
+	add_child(instance)
+
+	var meshes: Array[MeshInstance3D] = []
+	_collect_mesh_instances(instance, meshes)
+	var shadow_mode: GeometryInstance3D.ShadowCastingSetting = (
+		GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadow else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	)
+	for mi: MeshInstance3D in meshes:
+		mi.cast_shadow = shadow_mode
+
+	var local_bounds: AABB = _compute_local_aabb(instance, instance, Transform3D.IDENTITY, false, AABB())
+	var has_bounds: bool = local_bounds.size.length_squared() > 0.000001
+	var scale_factor: float = 1.0
+	if has_bounds and target_height > 0.001 and local_bounds.size.y > 0.001:
+		scale_factor = target_height / local_bounds.size.y
+
+	instance.scale = Vector3.ONE * scale_factor
+	instance.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
+
+	if has_bounds:
+		var xf_basis: Basis = Basis.from_euler(Vector3(0.0, deg_to_rad(yaw_deg), 0.0)) * Basis.from_scale(Vector3.ONE * scale_factor)
+		var world_bounds: AABB = _transform_aabb(local_bounds, xf_basis)
+		instance.position = Vector3(pos.x, pos.y - world_bounds.position.y, pos.z)
+		if add_box_collider and _static_world != null:
+			_add_collider_only(instance.position + world_bounds.get_center(), world_bounds.size, Vector3.ZERO)
+	else:
+		instance.position = pos
+
+	return instance
+
+
+func _collect_mesh_instances(node: Node, out: Array[MeshInstance3D]) -> void:
+	if node is MeshInstance3D:
+		out.append(node as MeshInstance3D)
+	for child: Node in node.get_children():
+		_collect_mesh_instances(child, out)
+
+
+func _compute_local_aabb(node: Node, root: Node, parent_xf: Transform3D, has_any: bool, acc: AABB) -> AABB:
+	var cur_xf: Transform3D = parent_xf
+	if node != root and node is Node3D:
+		cur_xf = parent_xf * (node as Node3D).transform
+	if node is MeshInstance3D:
+		var mi: MeshInstance3D = node as MeshInstance3D
+		if mi.mesh != null:
+			var mi_aabb: AABB = _transform_aabb_full(mi.get_aabb(), cur_xf)
+			if not has_any:
+				acc = mi_aabb
+				has_any = true
+			else:
+				acc = acc.merge(mi_aabb)
+	for child: Node in node.get_children():
+		var child_acc: AABB = _compute_local_aabb(child, root, cur_xf, has_any, acc)
+		if child_acc.size.length_squared() > 0.000001:
+			acc = child_acc
+			has_any = true
+	return acc
+
+
+func _transform_aabb(aabb: AABB, basis: Basis) -> AABB:
+	return _transform_aabb_full(aabb, Transform3D(basis, Vector3.ZERO))
+
+
+func _transform_aabb_full(aabb: AABB, xf: Transform3D) -> AABB:
+	var first: Vector3 = xf * aabb.position
+	var out: AABB = AABB(first, Vector3.ZERO)
+	for i: int in range(1, 8):
+		out = out.expand(xf * aabb.get_endpoint(i))
+	return out
 
 
 func _build_plains_vegetation() -> void:
