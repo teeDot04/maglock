@@ -26,9 +26,8 @@ float vnoise(vec2 p) {
 }
 
 float fbm_cloud(vec2 p) {
-	float v = vnoise(p) * 0.56;
-	v += vnoise(p * 2.13 + vec2(17.1, 31.7)) * 0.29;
-	v += vnoise(p * 4.29 + vec2(5.4, 11.9)) * 0.15;
+	float v = vnoise(p) * 0.66;
+	v += vnoise(p * 2.13 + vec2(17.1, 31.7)) * 0.34;
 	return v;
 }
 
@@ -43,18 +42,19 @@ void sky() {
 
 	float sun_amt = max(dot(dir, sun_dir), 0.0);
 
-	// Lightweight 2D drifting savanna clouds with sunlit rim lighting (zero raymarching).
-	float horizon_fade = smoothstep(0.03, 0.24, up);
-	if (horizon_fade > 0.001) {
+	// Lightweight single-sample drifting clouds gated off below up < 0.05.
+	if (up >= 0.05) {
+		float horizon_fade = smoothstep(0.05, 0.24, up);
 		vec2 dome_uv = dir.xz / max(dir.y + 0.16, 0.18);
 		vec2 wind = vec2(TIME * cloud_speed, TIME * cloud_speed * 0.35);
 		float n_base = fbm_cloud(dome_uv * 1.15 + wind);
-		float n_sun = fbm_cloud(dome_uv * 1.15 + wind + sun_dir.xz * 0.18);
 		float thresh = mix(0.68, 0.42, cloud_coverage);
 		float density = smoothstep(thresh, thresh + 0.24, n_base) * horizon_fade;
-		float lit = clamp(0.55 + (n_base - n_sun) * 2.8, 0.0, 1.0);
+		float sun_s2 = sun_amt * sun_amt;
+		float sun_s4 = sun_s2 * sun_s2;
+		float lit = clamp((n_base - thresh) * 3.0 + sun_s4 * 0.35, 0.0, 1.0);
 		vec3 cloud_shade = vec3(0.70, 0.68, 0.65);
-		vec3 cloud_bright = mix(vec3(0.98, 0.94, 0.86), sun_glow_color, pow(sun_amt, 6.0) * 0.55);
+		vec3 cloud_bright = mix(vec3(0.98, 0.94, 0.86), sun_glow_color, sun_s4 * 0.55);
 		vec3 cloud_col = mix(cloud_shade, cloud_bright, lit);
 		col = mix(col, cloud_col, density * 0.82);
 	}

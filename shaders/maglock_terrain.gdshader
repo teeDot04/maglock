@@ -26,29 +26,23 @@ void vertex() {
 
 void fragment() {
 	vec2 p = v_world_pos.xz;
-	vec2 p_rot = vec2(p.x * 0.80 - p.y * 0.60, p.x * 0.60 + p.y * 0.80);
+	vec2 nor_uv = p * 0.30;
+	vec2 nor_dx = dFdx(nor_uv);
+	vec2 nor_dy = dFdy(nor_uv);
 	float dist = length(p);
-	float dist_cam = length(v_world_pos - CAMERA_POSITION_WORLD);
+	float cam_dist = length(v_world_pos - CAMERA_POSITION_WORLD);
 
 	// Terrain3D-style painted RGBA control splat mapped across [-180, 180].
 	vec2 splat_uv = clamp((p + 180.0) / 360.0, 0.0, 1.0);
 	vec4 splat = texture(splat_map, splat_uv);
 
-	// Dual-scale anti-tiling samples from existing camp textures (0 extra APK bytes).
-	vec3 peb_near = texture(pebble_tex, p * 0.30).rgb;
-	vec3 peb_mid = texture(pebble_tex, p_rot * 0.078).rgb;
-	vec3 snd_near = texture(sand_tex, p_rot * 0.22).rgb;
-	vec3 snd_far = texture(pebble_tex, p * 0.022).rgb;
+	// Two single-scale reads from existing camp textures (0 extra APK bytes).
+	vec3 peb = texture(pebble_tex, nor_uv).rgb;
+	vec3 snd = texture(sand_tex, p * 0.14).rgb;
 
-	float l_peb_n = dot(peb_near, vec3(0.30, 0.59, 0.11));
-	float l_peb_m = dot(peb_mid, vec3(0.30, 0.59, 0.11));
-	float l_snd_n = dot(snd_near, vec3(0.30, 0.59, 0.11));
-	float l_far = dot(snd_far, vec3(0.30, 0.59, 0.11));
-
-	// Self-normalizing high-pass breakup averages 0.0 regardless of source JPEG brightness.
-	float near_fade = 1.0 - smoothstep(14.0, 52.0, dist_cam);
-	float hp_peb = mix(l_peb_m, l_peb_n * 0.68 + l_peb_m * 0.32, near_fade) - l_far;
-	float hp_snd = mix(l_peb_m * 0.5 + l_far * 0.5, l_snd_n, near_fade) - l_far;
+	// Center breakup around each texture's linear mean so dark gravel JPEGs never muddy the sand.
+	float hp_peb = dot(peb, vec3(0.30, 0.59, 0.11)) - 0.095;
+	float hp_snd = dot(snd, vec3(0.30, 0.59, 0.11)) - 0.185;
 
 	// Height-weighted splat blending lets pebbles poke sharply through dirt and straw borders.
 	float h_bias = clamp(hp_peb * 4.5, -0.35, 0.35);
@@ -75,11 +69,15 @@ void fragment() {
 	float haze_t = smoothstep(88.0, 192.0, dist);
 	col = mix(col, haze_color, haze_t * 0.45);
 
-	// Distance-faded close-range normal map (crisp pebbles at your feet, smooth hills afar).
-	float nor_fade = 1.0 - smoothstep(10.0, 26.0, dist_cam);
-	vec3 n_sample = texture(pebble_nor, p * 0.30).rgb;
-	NORMAL_MAP = mix(vec3(0.5, 0.5, 1.0), n_sample, nor_fade);
-	NORMAL_MAP_DEPTH = clamp(0.72 * nor_fade * (0.35 + 0.65 * max(max(w_gravel, w_rut), w_rock)), 0.0, 0.75);
+	// Skip normal map read completely past 22 m (precomputed derivatives keep Vulkan quads safe).
+	NORMAL_MAP = vec3(0.5, 0.5, 1.0);
+	NORMAL_MAP_DEPTH = 0.0;
+	if (cam_dist < 22.0) {
+		float nor_fade = 1.0 - smoothstep(10.0, 22.0, cam_dist);
+		vec3 n_sample = textureGrad(pebble_nor, nor_uv, nor_dx, nor_dy).rgb;
+		NORMAL_MAP = mix(vec3(0.5, 0.5, 1.0), n_sample, nor_fade);
+		NORMAL_MAP_DEPTH = clamp(0.72 * nor_fade * (0.35 + 0.65 * max(max(w_gravel, w_rut), w_rock)), 0.0, 0.75);
+	}
 
 	ALBEDO = col;
 	ROUGHNESS = mix(0.96, 0.88, clamp(w_rut * 0.8 + w_gravel * 0.25, 0.0, 1.0));
