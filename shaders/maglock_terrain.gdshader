@@ -69,14 +69,14 @@ void fragment() {
 	float haze_t = smoothstep(88.0, 192.0, dist);
 	col = mix(col, haze_color, haze_t * 0.45);
 
-	// Skip normal map read completely past 22 m (precomputed derivatives keep Vulkan quads safe).
+	// Skip normal map read completely past 16 m (precomputed derivatives keep Vulkan quads safe).
 	NORMAL_MAP = vec3(0.5, 0.5, 1.0);
 	NORMAL_MAP_DEPTH = 0.0;
-	if (cam_dist < 22.0) {
-		float nor_fade = 1.0 - smoothstep(10.0, 22.0, cam_dist);
+	if (cam_dist < 16.0) {
+		float nor_fade = 1.0 - smoothstep(10.0, 16.0, cam_dist);
 		vec3 n_sample = textureGrad(pebble_nor, nor_uv, nor_dx, nor_dy).rgb;
 		NORMAL_MAP = mix(vec3(0.5, 0.5, 1.0), n_sample, nor_fade);
-		NORMAL_MAP_DEPTH = clamp(0.72 * nor_fade * (0.35 + 0.65 * max(max(w_gravel, w_rut), w_rock)), 0.0, 0.75);
+		NORMAL_MAP_DEPTH = clamp(0.50 * nor_fade * (0.35 + 0.65 * max(max(w_gravel, w_rut), w_rock)), 0.0, 0.50);
 	}
 
 	ALBEDO = col;
