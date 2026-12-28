@@ -297,9 +297,9 @@ func _build_lighting_and_sky() -> void:
 
 
 func _sample_road_center_x(z: float) -> float:
-	if z <= 30.0:
-		return 1.0
-	return 1.0 + sin((z - 30.0) * 0.052) * 4.4
+	if z <= 22.0:
+		return 0.5
+	return 0.5 + sin((z - 22.0) * 0.088) * 3.4
 
 
 func _smoothstep01(t: float) -> float:
@@ -313,38 +313,38 @@ func _build_terrain_splat_texture() -> ImageTexture:
 	const RES: int = 128
 	var img: Image = Image.create(RES, RES, false, Image.FORMAT_RGBA8)
 	for py: int in range(RES):
-		var wz: float = lerpf(-180.0, 180.0, (float(py) + 0.5) / float(RES))
+		var wz: float = lerpf(-95.0, 95.0, (float(py) + 0.5) / float(RES))
 		for px: int in range(RES):
-			var wx: float = lerpf(-180.0, 180.0, (float(px) + 0.5) / float(RES))
-			var n1: float = 0.5 + 0.5 * sin(wx * 0.044 + 0.4) * cos(wz * 0.039 - 0.3)
-			var n2: float = 0.5 + 0.5 * sin((wx - wz) * 0.031 + 1.2)
+			var wx: float = lerpf(-95.0, 95.0, (float(px) + 0.5) / float(RES))
+			var n1: float = 0.5 + 0.5 * sin(wx * 0.072 + 0.4) * cos(wz * 0.064 - 0.3)
+			var n2: float = 0.5 + 0.5 * sin((wx - wz) * 0.052 + 1.2)
 			var macro: float = clampf(n1 * 0.62 + n2 * 0.38, 0.0, 1.0)
 
-			var out_camp: float = _smoothstep01((maxf(absf(wx), absf(wz)) - 22.0) / 14.0)
+			var out_camp: float = _smoothstep01((maxf(absf(wx), absf(wz)) - 17.0) / 9.0)
 			var r_straw: float = _smoothstep01((macro - 0.32) / 0.40) * lerpf(0.18, 0.92, out_camp)
 
-			var wob: float = sin(wx * 0.09) * 2.5 + cos(wz * 0.08) * 2.0
-			var gx: float = 1.0 - _smoothstep01((absf(wx) + wob * 0.4 - 18.0) / 13.0)
-			var gz: float = 1.0 - _smoothstep01((absf(wz) - wob * 0.3 - 20.0) / 12.0)
-			var spill: float = exp(-(((wx - 1.5) * (wx - 1.5)) / 62.0 + ((wz - 36.0) * (wz - 36.0)) / 46.0))
+			var wob: float = sin(wx * 0.14) * 1.8 + cos(wz * 0.13) * 1.5
+			var gx: float = 1.0 - _smoothstep01((absf(wx) + wob * 0.35 - 15.0) / 8.0)
+			var gz: float = 1.0 - _smoothstep01((absf(wz) - wob * 0.25 - 16.0) / 8.0)
+			var spill: float = exp(-(((wx - 0.5) * (wx - 0.5)) / 36.0 + ((wz - 25.5) * (wz - 25.5)) / 26.0))
 			var g_gravel: float = clampf(gx * gz * 0.58 + spill * 0.68, 0.0, 0.85)
 
 			var rc: float = _sample_road_center_x(wz)
 			var rd: float = absf(wx - rc)
-			var rz: float = _smoothstep01((wz - 21.0) / 9.0) * (1.0 - _smoothstep01((wz - 116.0) / 28.0))
-			var road_bed: float = (1.0 - _smoothstep01((rd - 2.6) / 4.6)) * rz * 0.48
-			var rut: float = (1.0 - _smoothstep01((absf(rd - 1.48) - 0.25) / 0.72)) * rz * 0.92
-			var fence_d: float = minf(absf(absf(wx) - 30.0), absf(absf(wz) - 32.0))
-			var in_fence: float = 1.0 - _smoothstep01((maxf(absf(wx), absf(wz)) - 32.0) / 6.0)
-			var fence_band: float = (1.0 - _smoothstep01(fence_d / 3.8)) * in_fence * 0.46
+			var rz: float = _smoothstep01((wz - 16.0) / 6.0) * (1.0 - _smoothstep01((wz - 68.0) / 18.0))
+			var road_bed: float = (1.0 - _smoothstep01((rd - 2.2) / 3.6)) * rz * 0.48
+			var rut: float = (1.0 - _smoothstep01((absf(rd - 1.35) - 0.22) / 0.62)) * rz * 0.92
+			var fence_d: float = minf(absf(absf(wx) - 22.0), absf(absf(wz) - 23.0))
+			var in_fence: float = 1.0 - _smoothstep01((maxf(absf(wx), absf(wz)) - 23.0) / 4.5)
+			var fence_band: float = (1.0 - _smoothstep01(fence_d / 2.8)) * in_fence * 0.46
 			var b_rut: float = clampf(maxf(maxf(rut, road_bed), fence_band), 0.0, 1.0)
 			# Clear golden straw off the compacted roadbed and central gravel lane.
 			r_straw *= (1.0 - clampf(road_bed * 1.45 + rut, 0.0, 0.95))
 
-			var dx_b: float = wx + 22.0
-			var dz_b: float = wz + 68.0
-			var bluff_m: float = exp(-((dx_b * dx_b) / 1450.0 + (dz_b * dz_b) / 420.0))
-			var a_rock: float = clampf(bluff_m * 0.92 + (_sample_hill_y(wx, wz) / 24.0) * 0.35, 0.0, 1.0)
+			var dx_b: float = wx + 14.0
+			var dz_b: float = wz + 40.0
+			var bluff_m: float = exp(-((dx_b * dx_b) / 560.0 + (dz_b * dz_b) / 180.0))
+			var a_rock: float = clampf(bluff_m * 0.92 + (_sample_hill_y(wx, wz) / 16.0) * 0.35, 0.0, 1.0)
 
 			img.set_pixel(px, py, Color(r_straw, g_gravel, b_rut, a_rock))
 	return ImageTexture.create_from_image(img)
@@ -352,26 +352,29 @@ func _build_terrain_splat_texture() -> ImageTexture:
 
 func _sample_hill_y(x: float, z: float) -> float:
 	var r: float = sqrt(x * x + z * z)
-	if r <= 38.0:
+	if r <= 24.0:
 		return 0.0
-	var t_in: float = _smoothstep01((r - 38.0) / 56.0)
-	var t_out: float = _smoothstep01((182.0 - r) / 36.0)
+	var fence_pad: float = _smoothstep01(maxf(maxf(absf(x) - 22.2, absf(z) - 23.2), 0.0) / 6.0)
+	if fence_pad <= 0.0:
+		return 0.0
+	var t_in: float = _smoothstep01((r - 24.0) / 32.0) * fence_pad
+	var t_out: float = _smoothstep01((96.0 - r) / 20.0)
 	var ang: float = atan2(z, x)
-	var rolling: float = 5.4 + 3.5 * sin(x * 0.031 + 0.6) * cos(z * 0.028 - 0.3) + 2.6 * sin(ang * 3.0 - 0.8) + 1.8 * cos(ang * 6.0 + 0.4)
-	# Elevated rocky bluff behind camp ops/backstop (-Z/-X) with subtle terraced ledge relief.
-	var dx_b: float = x + 22.0
-	var dz_b: float = z + 70.0
-	var bluff_raw: float = 13.0 * exp(-((dx_b * dx_b) / 2200.0 + (dz_b * dz_b) / 680.0))
-	var bluff: float = bluff_raw + (1.15 * sin(bluff_raw * 0.55) if bluff_raw > 2.2 else 0.0)
-	var dx_e: float = x - 88.0
-	var dz_e: float = z + 18.0
-	var east_ridge: float = 7.6 * exp(-((dx_e * dx_e) / 2400.0 + (dz_e * dz_e) / 3600.0))
+	var rolling: float = 4.6 + 2.8 * sin(x * 0.056 + 0.6) * cos(z * 0.050 - 0.3) + 2.1 * sin(ang * 3.0 - 0.8) + 1.5 * cos(ang * 6.0 + 0.4)
+	# Elevated rocky bluff rising right behind the north/west fence (-Z/-X) with terraced ledge relief.
+	var dx_b: float = x + 14.0
+	var dz_b: float = z + 42.0
+	var bluff_raw: float = 11.5 * exp(-((dx_b * dx_b) / 720.0 + (dz_b * dz_b) / 240.0))
+	var bluff: float = bluff_raw + (1.05 * sin(bluff_raw * 0.60) if bluff_raw > 2.0 else 0.0)
+	var dx_e: float = x - 52.0
+	var dz_e: float = z + 10.0
+	var east_ridge: float = 6.2 * exp(-((dx_e * dx_e) / 800.0 + (dz_e * dz_e) / 1100.0))
 	# Keep a gentle open corridor along the curving south exit road.
 	var road_clear: float = 1.0
-	if z > 32.0:
+	if z > 23.0:
 		var road_d: float = absf(x - _sample_road_center_x(z))
-		var rt: float = _smoothstep01((road_d - 5.5) / 14.0)
-		road_clear = 0.10 + 0.90 * rt
+		var rt: float = _smoothstep01((road_d - 4.5) / 10.0)
+		road_clear = 0.08 + 0.92 * rt
 	return maxf(0.0, (rolling + bluff + east_ridge) * t_in * t_out * road_clear)
 
 
@@ -385,10 +388,10 @@ func _build_savanna_hills() -> void:
 	var f_norms: Array[Vector3] = []
 	for i: int in range(SEGS):
 		var a: float = TAU * float(i) / float(SEGS)
-		var rf: float = 205.0 + 18.0 * sin(a * 3.0 + 0.9) + 10.0 * cos(a * 5.0 - 0.4)
-		var hf: float = 16.0 + 9.5 * sin(a * 4.0 - 0.5) + 5.0 * cos(a * 7.0 + 0.8)
-		f_base.append(Vector3(cos(a) * (rf - 30.0), -2.5, sin(a) * (rf - 30.0)))
-		f_peak.append(Vector3(cos(a) * rf, clampf(hf, 8.0, 30.0), sin(a) * rf))
+		var rf: float = 112.0 + 11.0 * sin(a * 3.0 + 0.9) + 6.0 * cos(a * 5.0 - 0.4)
+		var hf: float = 11.0 + 6.5 * sin(a * 4.0 - 0.5) + 3.5 * cos(a * 7.0 + 0.8)
+		f_base.append(Vector3(cos(a) * (rf - 20.0), -2.5, sin(a) * (rf - 20.0)))
+		f_peak.append(Vector3(cos(a) * rf, clampf(hf, 6.0, 20.0), sin(a) * rf))
 	for i: int in range(SEGS):
 		var prev_i: int = (i - 1 + SEGS) % SEGS
 		var next_i: int = (i + 1) % SEGS
@@ -439,7 +442,7 @@ func _build_greybox_geometry() -> void:
 
 func _build_unified_terrain() -> void:
 	# Single seamless ground-to-hills mesh with tighter detail around camp and the rocky bluff.
-	var coords: Array[float] = [-180.0, -142.0, -110.0, -86.0, -68.0, -54.0, -44.0, -36.0, -28.0, -18.0, -9.0, 0.0, 9.0, 18.0, 28.0, 36.0, 44.0, 54.0, 68.0, 86.0, 110.0, 142.0, 180.0]
+	var coords: Array[float] = [-95.0, -76.0, -61.0, -49.0, -39.0, -31.0, -25.0, -20.0, -15.0, -10.0, -5.0, 0.0, 5.0, 10.0, 15.0, 20.0, 25.0, 31.0, 39.0, 49.0, 61.0, 76.0, 95.0]
 	var n: int = coords.size()
 	var pts: Array[Vector3] = []
 	var norms: Array[Vector3] = []
@@ -473,7 +476,7 @@ func _build_unified_terrain() -> void:
 	ground_mi.material_override = _mat_terrain
 	ground_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ground_mi)
-	_add_collider_only(Vector3(0.0, -0.5, 0.0), Vector3(280.0, 1.0, 280.0), Vector3.ZERO)
+	_add_collider_only(Vector3(0.0, -0.5, 0.0), Vector3(190.0, 1.0, 190.0), Vector3.ZERO)
 
 
 func _build_ground_and_markings() -> void:
@@ -481,32 +484,32 @@ func _build_ground_and_markings() -> void:
 	_build_unified_terrain()
 
 	# Clean sun-bleached matte concrete slab strictly under the Helipad (white H stays crisp & grounded).
-	_add_box(Vector3(18.5, PAD_CENTER_Y, -4.0), Vector3(16.0, PAD_THICKNESS, 22.0), _mat_apron, false, false)
+	_add_box(Vector3(13.5, PAD_CENTER_Y, -4.5), Vector3(12.6, PAD_THICKNESS, 18.4), _mat_apron, false, false)
 
 	# Level 2 painted markings (top y = 0.036, strictly above pads and worn overlays).
-	for dist_z: float in [11.5, 1.5, -8.5, -18.5]:
-		_add_stripe(Vector3(-1.5, STRIPE_CENTER_Y, dist_z), Vector3(10.0, STRIPE_THICKNESS, 0.16), _mat_white)
+	for dist_z: float in [8.0, 1.5, -5.0, -11.5]:
+		_add_stripe(Vector3(-0.8, STRIPE_CENTER_Y, dist_z), Vector3(8.0, STRIPE_THICKNESS, 0.16), _mat_white)
 	# Helipad white border + H.
-	_add_stripe(Vector3(18.5, STRIPE_CENTER_Y, -14.2), Vector3(14.6, STRIPE_THICKNESS, 0.24), _mat_white)
-	_add_stripe(Vector3(18.5, STRIPE_CENTER_Y, 6.2), Vector3(14.6, STRIPE_THICKNESS, 0.24), _mat_white)
-	_add_stripe(Vector3(11.3, STRIPE_CENTER_Y, -4.0), Vector3(0.24, STRIPE_THICKNESS, 20.1), _mat_white)
-	_add_stripe(Vector3(25.7, STRIPE_CENTER_Y, -4.0), Vector3(0.24, STRIPE_THICKNESS, 20.1), _mat_white)
-	_add_stripe(Vector3(16.5, STRIPE_CENTER_Y, -4.0), Vector3(0.55, STRIPE_THICKNESS, 5.4), _mat_white)
-	_add_stripe(Vector3(20.5, STRIPE_CENTER_Y, -4.0), Vector3(0.55, STRIPE_THICKNESS, 5.4), _mat_white)
-	_add_stripe(Vector3(18.5, STRIPE_CENTER_Y, -4.0), Vector3(3.40, STRIPE_THICKNESS, 0.55), _mat_white)
+	_add_stripe(Vector3(13.5, STRIPE_CENTER_Y, -13.1), Vector3(11.6, STRIPE_THICKNESS, 0.24), _mat_white)
+	_add_stripe(Vector3(13.5, STRIPE_CENTER_Y, 4.1), Vector3(11.6, STRIPE_THICKNESS, 0.24), _mat_white)
+	_add_stripe(Vector3(7.8, STRIPE_CENTER_Y, -4.5), Vector3(0.24, STRIPE_THICKNESS, 17.2), _mat_white)
+	_add_stripe(Vector3(19.2, STRIPE_CENTER_Y, -4.5), Vector3(0.24, STRIPE_THICKNESS, 17.2), _mat_white)
+	_add_stripe(Vector3(11.8, STRIPE_CENTER_Y, -4.5), Vector3(0.50, STRIPE_THICKNESS, 4.6), _mat_white)
+	_add_stripe(Vector3(15.2, STRIPE_CENTER_Y, -4.5), Vector3(0.50, STRIPE_THICKNESS, 4.6), _mat_white)
+	_add_stripe(Vector3(13.5, STRIPE_CENTER_Y, -4.5), Vector3(2.85, STRIPE_THICKNESS, 0.50), _mat_white)
 	# West parking bay stripes (2 truck bays) + East empty reserved bay.
-	for bx: float in [-18.75, -13.25, -7.75, 7.4, 12.6]:
-		_add_stripe(Vector3(bx, STRIPE_CENTER_Y, 25.5), Vector3(0.18, STRIPE_THICKNESS, 6.6), _mat_white)
-	_add_stripe(Vector3(-13.25, STRIPE_CENTER_Y, 22.1), Vector3(11.18, STRIPE_THICKNESS, 0.18), _mat_white)
-	_add_stripe(Vector3(10.0, STRIPE_CENTER_Y, 22.1), Vector3(5.38, STRIPE_THICKNESS, 0.18), _mat_white)
+	for bx: float in [-17.85, -13.15, -8.45, 6.0, 10.6]:
+		_add_stripe(Vector3(bx, STRIPE_CENTER_Y, 18.2), Vector3(0.18, STRIPE_THICKNESS, 6.0), _mat_white)
+	_add_stripe(Vector3(-13.15, STRIPE_CENTER_Y, 15.1), Vector3(9.58, STRIPE_THICKNESS, 0.18), _mat_white)
+	_add_stripe(Vector3(8.3, STRIPE_CENTER_Y, 15.1), Vector3(4.78, STRIPE_THICKNESS, 0.18), _mat_white)
 
 
 func _build_perimeter_fence() -> void:
-	_add_fence_run(Vector3(-30.0, 0.0, -32.0), Vector3(30.0, 0.0, -32.0), 1.0)
-	_add_fence_run(Vector3(-30.0, 0.0, -32.0), Vector3(-30.0, 0.0, 32.0), -1.0)
-	_add_fence_run(Vector3(30.0, 0.0, -32.0), Vector3(30.0, 0.0, 32.0), 1.0)
-	_add_fence_run(Vector3(-30.0, 0.0, 32.0), Vector3(-3.5, 0.0, 32.0), -1.0)
-	_add_fence_run(Vector3(5.5, 0.0, 32.0), Vector3(30.0, 0.0, 32.0), -1.0)
+	_add_fence_run(Vector3(-22.0, 0.0, -23.0), Vector3(22.0, 0.0, -23.0), 1.0)
+	_add_fence_run(Vector3(-22.0, 0.0, -23.0), Vector3(-22.0, 0.0, 23.0), -1.0)
+	_add_fence_run(Vector3(22.0, 0.0, -23.0), Vector3(22.0, 0.0, 23.0), 1.0)
+	_add_fence_run(Vector3(-22.0, 0.0, 23.0), Vector3(-3.5, 0.0, 23.0), -1.0)
+	_add_fence_run(Vector3(4.5, 0.0, 23.0), Vector3(22.0, 0.0, 23.0), -1.0)
 
 
 func _add_fence_run(p0: Vector3, p1: Vector3, out_sign: float) -> void:
@@ -531,88 +534,88 @@ func _add_fence_run(p0: Vector3, p1: Vector3, out_sign: float) -> void:
 
 
 func _build_range_lane() -> void:
-	# Open-ended arched Shooting Tent at (-1.0, 0.0, 16.5); clear center walkway x in [-2.0, 1.5].
-	var cx: float = -1.0
-	var cz: float = 16.5
-	for sx: float in [-5.9, 3.9]:
-		for sz: float in [14.2, 16.5, 18.8]:
+	# Open-ended arched Shooting Tent at (-0.8, 0.0, 11.8); clear center walkway x in [-1.9, 1.3].
+	var cx: float = -0.8
+	var cz: float = 11.8
+	for sx: float in [-4.8, 3.2]:
+		for sz: float in [9.8, 11.8, 13.8]:
 			_add_box(Vector3(sx, 1.28, sz), Vector3(0.14, 2.56, 0.14), _mat_steel, false, true)
 	const SEGS: int = 6
 	for i: int in range(SEGS):
 		var u0: float = float(i) / float(SEGS)
 		var u1: float = float(i + 1) / float(SEGS)
-		var x0: float = lerpf(-6.1, 4.1, u0)
-		var x1: float = lerpf(-6.1, 4.1, u1)
-		var y0: float = 2.55 + sin(u0 * PI) * 1.05
-		var y1: float = 2.55 + sin(u1 * PI) * 1.05
+		var x0: float = lerpf(-5.0, 3.4, u0)
+		var x1: float = lerpf(-5.0, 3.4, u1)
+		var y0: float = 2.55 + sin(u0 * PI) * 0.95
+		var y1: float = 2.55 + sin(u1 * PI) * 0.95
 		var dx: float = x1 - x0
 		var dy: float = y1 - y0
 		var seg_w: float = sqrt(dx * dx + dy * dy) + 0.06
 		var roll: float = atan2(dy, dx)
-		_add_box_rot(Vector3((x0 + x1) * 0.5, (y0 + y1) * 0.5, cz), Vector3(seg_w, 0.10, 5.2), _mat_tent, Vector3(0.0, 0.0, roll), true, false)
-	for rz: float in [14.2, 16.5, 18.8]:
-		_add_box(Vector3(cx, 3.46, rz), Vector3(10.0, 0.10, 0.10), _mat_steel, false, false)
+		_add_box_rot(Vector3((x0 + x1) * 0.5, (y0 + y1) * 0.5, cz), Vector3(seg_w, 0.10, 4.4), _mat_tent, Vector3(0.0, 0.0, roll), true, false)
+	for rz: float in [9.8, 11.8, 13.8]:
+		_add_box(Vector3(cx, 3.38, rz), Vector3(8.0, 0.10, 0.10), _mat_steel, false, false)
 	# Sandbag shooting benches (0.95 m tall, mantleable) on left/right edges only.
-	_add_box(Vector3(-4.0, 0.475, 16.5), Vector3(3.2, 0.95, 1.0), _mat_berm, false, true)
-	_add_box(Vector3(2.8, 0.475, 16.5), Vector3(2.0, 0.95, 1.0), _mat_berm, false, true)
+	_add_box(Vector3(-3.2, 0.475, 11.8), Vector3(2.6, 0.95, 0.95), _mat_berm, false, true)
+	_add_box(Vector3(2.2, 0.475, 11.8), Vector3(1.8, 0.95, 0.95), _mat_berm, false, true)
 
-	# Tall dirt bullet backstop berm at (-4.0, 0.0, -28.5).
-	_add_box(Vector3(-4.0, 2.1, -29.2), Vector3(24.0, 4.2, 2.8), _mat_berm, true, true)
-	_add_ramp(-4.0, -24.4, -27.8, 4.2, 24.0, 0.45, _mat_berm, true)
+	# Tall dirt bullet backstop berm tucked against north fence at z ≈ -20.5.
+	_add_box(Vector3(-2.0, 2.0, -21.2), Vector3(16.0, 4.0, 2.2), _mat_berm, true, true)
+	_add_ramp(-2.0, -17.8, -20.1, 4.0, 16.0, 0.45, _mat_berm, true)
 
-	# Tactical duck-under slide rack along west lane edge at (-12.0, 0.0, 6.5): 1.28 m clearance.
-	_add_box(Vector3(-14.2, 1.02, 6.5), Vector3(0.36, 2.04, 0.48), _mat_steel, false, true)
-	_add_box(Vector3(-9.8, 1.02, 6.5), Vector3(0.36, 2.04, 0.48), _mat_steel, false, true)
-	_add_box(Vector3(-12.0, 1.66, 6.5), Vector3(4.80, 0.76, 0.95), _mat_steel, false, true)
+	# Tactical duck-under slide rack along west lane edge at (-7.8, 0.0, 4.5): 1.28 m clearance.
+	_add_box(Vector3(-9.4, 1.02, 4.5), Vector3(0.32, 2.04, 0.44), _mat_steel, false, true)
+	_add_box(Vector3(-6.2, 1.02, 4.5), Vector3(0.32, 2.04, 0.44), _mat_steel, false, true)
+	_add_box(Vector3(-7.8, 1.66, 4.5), Vector3(3.60, 0.76, 0.90), _mat_steel, false, true)
 
-	# Low sandbag cover wall in front of static target (1.5, 0.0, -14.5).
-	_add_box(Vector3(1.5, 0.525, -13.2), Vector3(3.0, 1.05, 0.55), _mat_berm, true, true)
-	# 2.0 m stacked ammo/supply container supporting elevated target at (4.5, 2.0, -18.0).
-	_add_box(Vector3(4.5, 1.0, -18.0), Vector3(3.2, 2.0, 2.2), _mat_olive, true, true)
-	_add_box(Vector3(4.5, 1.92, -18.0), Vector3(3.28, 0.16, 2.28), _mat_roof, false, false)
+	# Low sandbag cover wall in front of static target (1.2, 0.0, -11.0).
+	_add_box(Vector3(1.2, 0.525, -9.8), Vector3(2.6, 1.05, 0.50), _mat_berm, true, true)
+	# 2.0 m stacked ammo/supply container supporting elevated target at (3.8, 2.0, -14.2).
+	_add_box(Vector3(3.8, 1.0, -14.2), Vector3(2.8, 2.0, 2.0), _mat_olive, true, true)
+	_add_box(Vector3(3.8, 1.92, -14.2), Vector3(2.88, 0.16, 2.08), _mat_roof, false, false)
 
 
 func _build_ops_zone() -> void:
-	_build_solar_building(Vector3(-22.0, 0.0, -10.0), Vector3(8.5, 3.2, 11.0))
-	_build_solar_building(Vector3(-22.0, 0.0, 6.0), Vector3(8.5, 3.2, 10.0))
+	_build_solar_building(Vector3(-15.5, 0.0, -7.5), Vector3(6.8, 3.0, 8.2))
+	_build_solar_building(Vector3(-15.5, 0.0, 3.8), Vector3(6.8, 3.0, 7.6))
 
-	# AI / Comms Array at (-21.0, 0.0, -20.5): 14 m tapered mast + blinking red beacon.
-	var base: Vector3 = Vector3(-21.0, 0.0, -20.5)
-	_add_box(base + Vector3(0.0, 0.15, 0.0), Vector3(3.2, 0.30, 3.2), _mat_apron, false, true)
+	# AI / Comms Array at (-15.5, 0.0, -15.5): 13 m tapered mast + blinking red beacon.
+	var base: Vector3 = Vector3(-15.5, 0.0, -15.5)
+	_add_box(base + Vector3(0.0, 0.15, 0.0), Vector3(2.8, 0.30, 2.8), _mat_apron, false, true)
 	for sx: float in [-1.0, 1.0]:
 		for sz: float in [-1.0, 1.0]:
 			var tilt_x: float = sz * 0.048
 			var tilt_z: float = -sx * 0.048
-			_add_box_rot(base + Vector3(sx * 0.62, 7.3, sz * 0.62), Vector3(0.11, 14.1, 0.11), _mat_steel, Vector3(tilt_x, 0.0, tilt_z), false, false)
+			_add_box_rot(base + Vector3(sx * 0.58, 6.8, sz * 0.58), Vector3(0.11, 13.1, 0.11), _mat_steel, Vector3(tilt_x, 0.0, tilt_z), false, false)
 	for tier: int in range(4):
-		var ty: float = 3.2 + float(tier) * 3.1
-		var w: float = lerpf(1.70, 0.68, float(tier) / 3.0)
+		var ty: float = 3.0 + float(tier) * 2.9
+		var w: float = lerpf(1.56, 0.64, float(tier) / 3.0)
 		_add_box(base + Vector3(0.0, ty, w * 0.5), Vector3(w, 0.08, 0.08), _mat_steel, false, false)
 		_add_box(base + Vector3(0.0, ty, -w * 0.5), Vector3(w, 0.08, 0.08), _mat_steel, false, false)
 		_add_box(base + Vector3(w * 0.5, ty, 0.0), Vector3(0.08, 0.08, w), _mat_steel, false, false)
 		_add_box(base + Vector3(-w * 0.5, ty, 0.0), Vector3(0.08, 0.08, w), _mat_steel, false, false)
-	_beacon_mesh = _add_dynamic_box(base + Vector3(0.0, 14.55, 0.0), Vector3(0.28, 0.28, 0.28), _mat_beacon)
+	_beacon_mesh = _add_dynamic_box(base + Vector3(0.0, 13.55, 0.0), Vector3(0.28, 0.28, 0.28), _mat_beacon)
 
-	# White low-poly satellite dish on tripod at (-24.8, 0.0, -19.5).
-	var dish_pos: Vector3 = Vector3(-24.8, 0.0, -19.5)
+	# White low-poly satellite dish on tripod at (-18.6, 0.0, -15.0).
+	var dish_pos: Vector3 = Vector3(-18.6, 0.0, -15.0)
 	for k: int in range(3):
 		var a: float = TAU * float(k) / 3.0
-		_add_box_rot(dish_pos + Vector3(cos(a) * 0.48, 0.90, sin(a) * 0.48), Vector3(0.09, 1.95, 0.09), _mat_steel, Vector3(sin(a) * 0.28, 0.0, -cos(a) * 0.28), false, false)
-	_add_mesh(_cyl_dish, dish_pos + Vector3(0.0, 2.05, 0.0), _mat_white, Vector3(-0.62, 0.45, 0.0), false)
+		_add_box_rot(dish_pos + Vector3(cos(a) * 0.45, 0.90, sin(a) * 0.45), Vector3(0.09, 1.90, 0.09), _mat_steel, Vector3(sin(a) * 0.28, 0.0, -cos(a) * 0.28), false, false)
+	_add_mesh(_cyl_dish, dish_pos + Vector3(0.0, 2.00, 0.0), _mat_white, Vector3(-0.62, 0.45, 0.0), false)
 
-	# Olive-green AI uplink cabinet + 3 thin whip antennas at (-18.2, 0.0, -19.5).
-	_add_box(Vector3(-18.2, 0.90, -19.5), Vector3(1.4, 1.80, 0.90), _mat_olive, false, true)
-	for ax: float in [-0.42, 0.0, 0.42]:
-		_add_box(Vector3(-18.2 + ax, 3.0, -19.5), Vector3(0.04, 2.40, 0.04), _mat_steel, false, false)
+	# Olive-green AI uplink cabinet + 3 thin whip antennas at (-13.0, 0.0, -15.0).
+	_add_box(Vector3(-13.0, 0.90, -15.0), Vector3(1.3, 1.80, 0.85), _mat_olive, false, true)
+	for ax: float in [-0.38, 0.0, 0.38]:
+		_add_box(Vector3(-13.0 + ax, 3.0, -15.0), Vector3(0.04, 2.40, 0.04), _mat_steel, false, false)
 
-	# Field Gear Tent at (-21.5, 0.0, 19.0) (6.5 x 2.9 x 5.2 m).
-	var tx: float = -21.5
-	var tz: float = 19.0
-	for sx: float in [-3.15, 3.15]:
-		for sz: float in [-2.5, 2.5]:
-			_add_box(Vector3(tx + sx, 1.10, tz + sz), Vector3(0.14, 2.20, 0.14), _mat_steel, false, true)
-	_add_box_rot(Vector3(tx - 1.65, 2.52, tz), Vector3(3.55, 0.12, 5.4), _mat_tent, Vector3(0.0, 0.0, 0.24), true, false)
-	_add_box_rot(Vector3(tx + 1.65, 2.52, tz), Vector3(3.55, 0.12, 5.4), _mat_tent, Vector3(0.0, 0.0, -0.24), true, false)
+	# Field Gear Tent at (-15.8, 0.0, 12.2) (5.2 x 2.7 x 4.2 m).
+	var tx: float = -15.8
+	var tz: float = 12.2
+	for sx: float in [-2.55, 2.55]:
+		for sz: float in [-2.05, 2.05]:
+			_add_box(Vector3(tx + sx, 1.05, tz + sz), Vector3(0.14, 2.10, 0.14), _mat_steel, false, true)
+	_add_box_rot(Vector3(tx - 1.35, 2.38, tz), Vector3(2.90, 0.12, 4.4), _mat_tent, Vector3(0.0, 0.0, 0.24), true, false)
+	_add_box_rot(Vector3(tx + 1.35, 2.38, tz), Vector3(2.90, 0.12, 4.4), _mat_tent, Vector3(0.0, 0.0, -0.24), true, false)
 
 
 func _build_solar_building(origin: Vector3, sz: Vector3) -> void:
@@ -636,8 +639,8 @@ func _build_solar_building(origin: Vector3, sz: Vector3) -> void:
 
 func _build_helipad_and_chopper() -> void:
 	# Walkable Twin-Rotor Transport Helicopter (Chinook silhouette) facing North (-Z).
-	var cx: float = 18.5
-	var cz: float = -4.5
+	var cx: float = 13.5
+	var cz: float = -5.0
 	# Hollow walkable cargo bay: floor top = 0.72, clear height = 2.50, width = 3.2, length = 10.5.
 	_add_box(Vector3(cx, 0.60, cz), Vector3(3.2, 0.24, 10.5), _mat_olive, true, true)
 	_add_box(Vector3(cx - 1.51, 1.97, cz), Vector3(0.18, 2.50, 10.5), _mat_olive, true, true)
@@ -657,33 +660,33 @@ func _build_helipad_and_chopper() -> void:
 		_add_box(Vector3(cx, 3.92, cz + pz), Vector3(1.15, 1.16, 1.75), _mat_olive, true, false)
 		for ry: float in [0.0, PI * 0.5]:
 			_add_box_rot(Vector3(cx, 4.60, cz + pz), Vector3(11.4, 0.07, 0.36), _mat_steel, Vector3(0.0, ry + 0.32, 0.0), false, false)
-	# Flush walkable open rear cargo ramp: (18.5, 0.0, 4.8) -> (18.5, 0.72, 0.75).
-	_add_ramp(cx, 4.8, 0.75, 0.72, 2.84, 0.16, _mat_olive, true)
+	# Flush walkable open rear cargo ramp: (13.5, 0.0, 4.2) -> (13.5, 0.72, 0.25).
+	_add_ramp(cx, 4.2, 0.25, 0.72, 2.84, 0.16, _mat_olive, true)
 
 	# Stacked olive ammo crates + matte olive fuel drums (cast_shadow = OFF).
-	for group_pos: Vector3 in [Vector3(10.5, 0.0, -14.0), Vector3(10.5, 0.0, 4.0)]:
-		_add_box(group_pos + Vector3(0.0, 0.48, 0.0), Vector3(1.5, 0.96, 1.1), _mat_olive, false, true)
-		_add_box(group_pos + Vector3(0.3, 1.24, 0.0), Vector3(0.95, 0.56, 0.85), _mat_olive, false, true)
-		for dz: float in [-1.25, 1.25]:
-			_add_mesh(_cyl_drum, group_pos + Vector3(-0.35, 0.47, dz), _mat_olive, Vector3.ZERO, false, true)
+	for group_pos: Vector3 in [Vector3(6.4, 0.0, -9.8), Vector3(6.4, 0.0, 2.2)]:
+		_add_box(group_pos + Vector3(0.0, 0.48, 0.0), Vector3(1.3, 0.96, 1.0), _mat_olive, false, true)
+		_add_box(group_pos + Vector3(0.25, 1.24, 0.0), Vector3(0.85, 0.56, 0.80), _mat_olive, false, true)
+		for dz: float in [-1.15, 1.15]:
+			_add_mesh(_cyl_drum, group_pos + Vector3(-0.30, 0.47, dz), _mat_olive, Vector3.ZERO, false, true)
 
 
 func _build_south_gate_and_trucks() -> void:
-	# Guard booth + flanking Hesco wings + raised red/white drop-bar arm at gate x in [-3.5, 5.5].
-	_add_box(Vector3(-5.2, 1.25, 30.5), Vector3(2.3, 2.5, 2.3), _mat_tan, true, true)
-	_add_box(Vector3(-5.2, 2.58, 30.5), Vector3(2.65, 0.18, 2.65), _mat_roof, false, false)
-	_add_box(Vector3(-4.01, 1.65, 30.5), Vector3(0.08, 0.80, 1.5), _mat_glass, false, false)
-	_add_box(Vector3(-8.0, 0.65, 30.8), Vector3(4.2, 1.30, 1.0), _mat_berm, true, true)
-	_add_box(Vector3(7.8, 0.65, 30.8), Vector3(4.2, 1.30, 1.0), _mat_berm, true, true)
-	_add_box(Vector3(-3.3, 0.62, 32.0), Vector3(0.28, 1.24, 0.28), _mat_steel, false, true)
-	var arm_xf: Transform3D = Transform3D(Basis.from_euler(Vector3(0.0, 0.0, 0.66)), Vector3(-3.3, 1.08, 32.0))
+	# Guard booth + flanking Hesco wings + raised red/white drop-bar arm at gate x in [-3.5, 4.5].
+	_add_box(Vector3(-5.0, 1.25, 21.5), Vector3(2.2, 2.5, 2.2), _mat_tan, true, true)
+	_add_box(Vector3(-5.0, 2.58, 21.5), Vector3(2.55, 0.18, 2.55), _mat_roof, false, false)
+	_add_box(Vector3(-3.86, 1.65, 21.5), Vector3(0.08, 0.80, 1.4), _mat_glass, false, false)
+	_add_box(Vector3(-8.0, 0.65, 21.8), Vector3(3.8, 1.30, 1.0), _mat_berm, true, true)
+	_add_box(Vector3(6.6, 0.65, 21.8), Vector3(3.8, 1.30, 1.0), _mat_berm, true, true)
+	_add_box(Vector3(-3.2, 0.62, 23.0), Vector3(0.28, 1.24, 0.28), _mat_steel, false, true)
+	var arm_xf: Transform3D = Transform3D(Basis.from_euler(Vector3(0.0, 0.0, 0.66)), Vector3(-3.2, 1.08, 23.0))
 	for i: int in range(6):
-		var seg_xf: Transform3D = arm_xf * Transform3D(Basis.from_scale(Vector3(1.22, 0.11, 0.11)), Vector3(0.62 + float(i) * 1.22, 0.0, 0.0))
+		var seg_xf: Transform3D = arm_xf * Transform3D(Basis.from_scale(Vector3(1.16, 0.11, 0.11)), Vector3(0.58 + float(i) * 1.16, 0.0, 0.0))
 		_queue_mesh(_unit_box, seg_xf, _mat_rust if (i % 2 == 0) else _mat_white, false)
 
 	# 2 armored trucks in west striped bays (facing North -Z).
-	_build_armored_truck(Vector3(-16.0, 0.0, 25.5))
-	_build_armored_truck(Vector3(-10.5, 0.0, 25.5))
+	_build_armored_truck(Vector3(-15.5, 0.0, 18.2))
+	_build_armored_truck(Vector3(-10.8, 0.0, 18.2))
 
 
 func _build_armored_truck(pos: Vector3) -> void:
@@ -699,8 +702,8 @@ func _build_armored_truck(pos: Vector3) -> void:
 
 
 func _build_watchtower() -> void:
-	var tx: float = 24.5
-	var tz: float = 24.0
+	var tx: float = 17.5
+	var tz: float = 17.5
 	# 4.0 x 4.0 m deck top y = 3.2 m + 4 steel corner legs + corrugated roof at y = 5.6 m.
 	_add_box(Vector3(tx, 3.08, tz), Vector3(4.0, 0.24, 4.0), _mat_apron, true, true)
 	for sx: float in [-1.85, 1.85]:
@@ -711,17 +714,17 @@ func _build_watchtower() -> void:
 	_add_box(Vector3(tx, 3.675, tz + 1.91), Vector3(4.0, 0.95, 0.18), _mat_tan, true, true)
 	_add_box(Vector3(tx - 1.91, 3.675, tz), Vector3(0.18, 0.95, 4.0), _mat_tan, true, true)
 	_add_box(Vector3(tx + 1.91, 3.675, tz), Vector3(0.18, 0.95, 4.0), _mat_tan, true, true)
-	# Flush walkable ramp rising from (24.5, 0.0, 13.0) to (24.5, 3.2, 22.0).
-	_add_ramp(tx, 13.0, 22.0, 3.2, 2.2, 0.22, _mat_apron, true)
+	# Flush walkable ramp rising from (17.5, 0.0, 7.5) to (17.5, 3.2, 15.5).
+	_add_ramp(tx, 7.5, 15.5, 3.2, 2.2, 0.22, _mat_apron, true)
 
 
 func _build_plains_vegetation() -> void:
-	# 8 flat-topped acacia trees strictly outside fence (38–82 m), seated on rolling terrain height.
+	# 8 flat-topped acacia trees strictly outside fence (26–52 m), seated on rolling terrain height.
 	var trees: Array[Vector3] = [
-		Vector3(-44.0, 0.0, -28.0), Vector3(-52.0, 0.0, 8.0),
-		Vector3(-38.0, 0.0, 44.0), Vector3(42.0, 0.0, -22.0),
-		Vector3(56.0, 0.0, 14.0), Vector3(40.0, 0.0, 48.0),
-		Vector3(-18.0, 0.0, -52.0), Vector3(24.0, 0.0, -58.0),
+		Vector3(-30.0, 0.0, -18.0), Vector3(-34.0, 0.0, 6.0),
+		Vector3(-28.0, 0.0, 30.0), Vector3(30.0, 0.0, -14.0),
+		Vector3(36.0, 0.0, 10.0), Vector3(29.0, 0.0, 32.0),
+		Vector3(-12.0, 0.0, -36.0), Vector3(18.0, 0.0, -38.0),
 	]
 	for p_raw: Vector3 in trees:
 		var p: Vector3 = Vector3(p_raw.x, _sample_hill_y(p_raw.x, p_raw.z), p_raw.z)
@@ -729,13 +732,13 @@ func _build_plains_vegetation() -> void:
 		_add_box(p + Vector3(0.35, 4.7, 0.15), Vector3(6.8, 0.65, 5.2), _mat_foliage, false, false)
 		_add_box(p + Vector3(-1.4, 5.25, -0.8), Vector3(4.2, 0.50, 3.4), _mat_foliage, false, false)
 
-	# 14 low dry scrub bush clusters outside fence (34–78 m), seated flush on rolling terrain height.
+	# 14 low dry scrub bush clusters outside fence (25–48 m), seated flush on rolling terrain height.
 	var shrubs: Array[Vector3] = [
-		Vector3(-36.0, 0.0, -14.0), Vector3(-42.0, 0.0, 24.0), Vector3(-28.0, 0.0, 42.0),
-		Vector3(-14.0, 0.0, 46.0), Vector3(14.0, 0.0, 44.0), Vector3(34.0, 0.0, 36.0),
-		Vector3(40.0, 0.0, 2.0), Vector3(38.0, 0.0, -34.0), Vector3(16.0, 0.0, -44.0),
-		Vector3(-4.0, 0.0, -42.0), Vector3(-34.0, 0.0, -38.0), Vector3(-62.0, 0.0, -10.0),
-		Vector3(58.0, 0.0, -36.0), Vector3(64.0, 0.0, 28.0),
+		Vector3(-25.0, 0.0, -10.0), Vector3(-29.0, 0.0, 16.0), Vector3(-20.0, 0.0, 30.0),
+		Vector3(-9.0, 0.0, 32.0), Vector3(10.0, 0.0, 30.0), Vector3(25.0, 0.0, 26.0),
+		Vector3(28.0, 0.0, 2.0), Vector3(27.0, 0.0, -24.0), Vector3(12.0, 0.0, -30.0),
+		Vector3(-4.0, 0.0, -29.0), Vector3(-25.0, 0.0, -26.0), Vector3(-42.0, 0.0, -8.0),
+		Vector3(40.0, 0.0, -24.0), Vector3(44.0, 0.0, 18.0),
 	]
 	for idx: int in range(shrubs.size()):
 		var p_raw: Vector3 = shrubs[idx]
@@ -860,63 +863,63 @@ func _build_rocks_and_grass() -> void:
 	_rock_dark_xfs.clear()
 	_grass_xfs.clear()
 
-	# South Gate & Sandbags (z = 29..33, x = -8..-4 and x = 5..10) + road rut edges.
-	_add_rock_cluster(Vector3(-7.4, 0.0, 31.7), 0.42, 4, 0.4, true, false)
-	_add_rock_cluster(Vector3(-4.4, 0.0, 32.3), 0.28, 3, 1.3, true, false)
-	_add_rock_cluster(Vector3(6.2, 0.0, 31.8), 0.44, 4, 2.2, true, false)
-	_add_rock_cluster(Vector3(9.4, 0.0, 32.1), 0.34, 3, 0.9, true, false)
-	for rz: float in [35.0, 38.5, 42.5, 47.0, 52.5, 58.0]:
+	# South Gate & Sandbags (z = 22..24, x = -8..-4 and x = 5..9) + road rut edges.
+	_add_rock_cluster(Vector3(-7.0, 0.0, 23.0), 0.40, 4, 0.4, true, false)
+	_add_rock_cluster(Vector3(-4.2, 0.0, 23.6), 0.26, 3, 1.3, true, false)
+	_add_rock_cluster(Vector3(5.6, 0.0, 23.1), 0.42, 4, 2.2, true, false)
+	_add_rock_cluster(Vector3(8.5, 0.0, 23.4), 0.32, 3, 0.9, true, false)
+	for rz: float in [25.5, 28.5, 32.0, 36.0, 41.0, 46.5]:
 		var rc: float = _sample_road_center_x(rz)
-		_add_grass_tuft(Vector3(rc - 4.4 - fmod(rz, 1.7), 0.0, rz), 1.0 + fmod(rz, 0.35), rz * 0.5)
-		_add_grass_tuft(Vector3(rc + 4.2 + fmod(rz, 1.4), 0.0, rz + 1.1), 0.95 + fmod(rz, 0.30), rz * 0.8)
-		_add_rock(Vector3(rc - 3.6 + fmod(rz, 0.9), 0.0, rz + 0.4), Vector3(0.20, 0.12, 0.18), rz, fmod(rz, 2.0) < 1.0, false)
-		_add_rock(Vector3(rc + 3.4 - fmod(rz, 0.8), 0.0, rz - 0.6), Vector3(0.18, 0.11, 0.22), rz * 1.3, fmod(rz, 2.0) >= 1.0, false)
+		_add_grass_tuft(Vector3(rc - 3.9 - fmod(rz, 1.4), 0.0, rz), 1.0 + fmod(rz, 0.35), rz * 0.5)
+		_add_grass_tuft(Vector3(rc + 3.8 + fmod(rz, 1.2), 0.0, rz + 0.9), 0.95 + fmod(rz, 0.30), rz * 0.8)
+		_add_rock(Vector3(rc - 3.2 + fmod(rz, 0.8), 0.0, rz + 0.3), Vector3(0.20, 0.12, 0.18), rz, fmod(rz, 2.0) < 1.0, false)
+		_add_rock(Vector3(rc + 3.0 - fmod(rz, 0.7), 0.0, rz - 0.5), Vector3(0.18, 0.11, 0.22), rz * 1.3, fmod(rz, 2.0) >= 1.0, false)
 
-	# Fence Line Anchors (2-3 irregular clusters per side hugging perimeter posts).
+	# Fence Line Anchors (2-3 irregular clusters per side hugging ±22/±23 perimeter posts).
 	var fence_clusters: Array[Array] = [
-		[Vector3(-31.2, 0.0, -21.0), 0.46, 3, 0.5],
-		[Vector3(-31.0, 0.0, -1.5), 0.38, 3, 1.9],
-		[Vector3(-31.3, 0.0, 19.5), 0.42, 3, 2.7],
-		[Vector3(31.1, 0.0, -22.5), 0.45, 3, 1.1],
-		[Vector3(31.4, 0.0, 2.0), 0.40, 3, 2.4],
-		[Vector3(31.0, 0.0, 20.5), 0.48, 3, 0.3],
-		[Vector3(-19.5, 0.0, -33.2), 0.50, 3, 0.8],
-		[Vector3(4.5, 0.0, -33.1), 0.42, 3, 2.1],
-		[Vector3(21.5, 0.0, -33.4), 0.48, 3, 1.4],
-		[Vector3(-22.0, 0.0, 33.2), 0.40, 3, 0.6],
-		[Vector3(18.5, 0.0, 33.1), 0.44, 3, 2.9],
+		[Vector3(-23.0, 0.0, -15.5), 0.44, 3, 0.5],
+		[Vector3(-22.9, 0.0, -1.0), 0.38, 3, 1.9],
+		[Vector3(-23.1, 0.0, 14.5), 0.42, 3, 2.7],
+		[Vector3(23.0, 0.0, -16.0), 0.44, 3, 1.1],
+		[Vector3(23.2, 0.0, 1.5), 0.40, 3, 2.4],
+		[Vector3(22.9, 0.0, 15.0), 0.46, 3, 0.3],
+		[Vector3(-14.5, 0.0, -24.1), 0.48, 3, 0.8],
+		[Vector3(3.5, 0.0, -24.0), 0.42, 3, 2.1],
+		[Vector3(16.0, 0.0, -24.2), 0.46, 3, 1.4],
+		[Vector3(-16.0, 0.0, 24.1), 0.40, 3, 0.6],
+		[Vector3(14.5, 0.0, 24.0), 0.44, 3, 2.9],
 	]
 	for cfg: Array in fence_clusters:
 		_add_rock_cluster(cfg[0] as Vector3, float(cfg[1]), int(cfg[2]), float(cfg[3]), true, false)
 
 	# Outer flanks of the dirt bullet backstop berm (sightlines kept clean).
-	_add_rock_cluster(Vector3(-16.5, 0.0, -29.6), 0.46, 3, 0.2, true, false)
-	_add_rock_cluster(Vector3(8.6, 0.0, -29.4), 0.52, 3, 1.6, true, false)
-	for gx: float in [-13.0, -6.5, 1.5, 6.2]:
-		_add_grass_tuft(Vector3(gx, 0.0, -31.1), 1.05, gx * 0.4)
+	_add_rock_cluster(Vector3(-10.8, 0.0, -21.2), 0.42, 3, 0.2, true, false)
+	_add_rock_cluster(Vector3(6.8, 0.0, -21.2), 0.46, 3, 1.6, true, false)
+	for gx: float in [-8.5, -4.0, 1.0, 4.8]:
+		_add_grass_tuft(Vector3(gx, 0.0, -22.5), 1.0, gx * 0.4)
 
 	# Scattered small surface pebbles near gate mouth & gravel apron border (visual-only).
 	for pi: int in range(36):
 		var a: float = float(pi) * 2.39996
-		var pr: float = 3.0 + float(pi % 7) * 1.4
-		var px: float = 1.0 + cos(a) * pr
-		var pz: float = 36.0 + sin(a) * (pr * 0.72)
+		var pr: float = 2.6 + float(pi % 7) * 1.15
+		var px: float = 0.5 + cos(a) * pr
+		var pz: float = 26.5 + sin(a) * (pr * 0.68)
 		var ps: float = 0.09 + float(pi % 4) * 0.035
 		_add_rock(Vector3(px, 0.0, pz), Vector3(ps * 1.2, ps * 0.55, ps), a, (pi % 3 == 0), false)
 
-	# Ridge / Hill Base boulder clusters + rocky bluff outcrop behind camp ops (-Z/-X).
+	# Ridge / Hill Base boulder clusters + closer 24-55 m bluff outcrop behind camp ops (-Z/-X).
 	var ridge_clusters: Array[Array] = [
-		[Vector3(-36.0, 0.0, -56.0), 2.55, 4, 0.3],
-		[Vector3(-22.0, 0.0, -60.0), 2.85, 5, 1.1],
-		[Vector3(-8.0, 0.0, -64.0), 2.40, 4, 2.2],
-		[Vector3(-28.0, 0.0, -62.0), 2.10, 4, 0.7],
-		[Vector3(-4.0, 0.0, -72.0), 2.45, 5, 1.9],
-		[Vector3(26.0, 0.0, -66.0), 1.95, 4, 2.6],
-		[Vector3(62.0, 0.0, -24.0), 2.25, 4, 0.4],
-		[Vector3(74.0, 0.0, 8.0), 2.05, 4, 1.5],
-		[Vector3(58.0, 0.0, 42.0), 1.85, 3, 2.8],
-		[Vector3(-64.0, 0.0, -20.0), 2.15, 4, 1.2],
-		[Vector3(-56.0, 0.0, 34.0), 1.90, 3, 0.9],
+		[Vector3(-26.0, 0.0, -34.0), 2.10, 4, 0.3],
+		[Vector3(-14.0, 0.0, -37.0), 2.40, 5, 1.1],
+		[Vector3(-3.0, 0.0, -40.0), 2.05, 4, 2.2],
+		[Vector3(-20.0, 0.0, -44.0), 1.85, 4, 0.7],
+		[Vector3(8.0, 0.0, -46.0), 2.10, 5, 1.9],
+		[Vector3(24.0, 0.0, -42.0), 1.75, 4, 2.6],
+		[Vector3(38.0, 0.0, -16.0), 1.95, 4, 0.4],
+		[Vector3(44.0, 0.0, 8.0), 1.80, 4, 1.5],
+		[Vector3(36.0, 0.0, 28.0), 1.65, 3, 2.8],
+		[Vector3(-40.0, 0.0, -14.0), 1.90, 4, 1.2],
+		[Vector3(-35.0, 0.0, 26.0), 1.70, 3, 0.9],
 	]
 	for rcfg: Array in ridge_clusters:
 		_add_rock_cluster(rcfg[0] as Vector3, float(rcfg[1]), int(rcfg[2]), float(rcfg[3]), true, false)
@@ -931,7 +934,7 @@ func _build_rocks_and_grass() -> void:
 
 
 func _build_range_tracks() -> void:
-	for cfg: Array in [[Vector3(-4.0, 0.0, 4.5), 2.0], [Vector3(-2.5, 0.0, -5.5), 3.2], [Vector3(-7.5, 0.0, -17.5), 3.0]]:
+	for cfg: Array in [[Vector3(-3.2, 0.0, 2.5), 1.8], [Vector3(-2.0, 0.0, -4.0), 2.6], [Vector3(-4.8, 0.0, -13.5), 2.4]]:
 		var pos: Vector3 = cfg[0] as Vector3
 		var r_m: float = float(cfg[1])
 		_add_stripe(Vector3(pos.x, STRIPE_CENTER_Y, pos.z), Vector3(r_m * 2.0 + 0.7, STRIPE_THICKNESS, 0.16), _mat_steel)
@@ -939,8 +942,8 @@ func _build_range_tracks() -> void:
 
 func _build_range_targets() -> void:
 	var statics: Array[Vector3] = [
-		Vector3(-3.5, 0.0, 8.5), Vector3(2.5, 0.0, 2.0), Vector3(-6.0, 0.0, -9.0),
-		Vector3(1.5, 0.0, -14.5), Vector3(-2.5, 0.0, -21.0), Vector3(4.5, 2.0, -18.0),
+		Vector3(-3.2, 0.0, 5.5), Vector3(2.2, 0.0, 0.5), Vector3(-5.0, 0.0, -6.5),
+		Vector3(1.2, 0.0, -11.0), Vector3(-2.2, 0.0, -16.0), Vector3(3.8, 2.0, -14.2),
 	]
 	for pos: Vector3 in statics:
 		var target: Node3D = RangeTargetScript.new()
@@ -948,9 +951,9 @@ func _build_range_targets() -> void:
 		add_child(target)
 
 	var movers: Array[Array] = [
-		[Vector3(-4.0, 0.0, 4.5), 2.0, 1.1, 0.0, false],
-		[Vector3(-2.5, 0.0, -5.5), 3.2, 1.45, 1.1, false],
-		[Vector3(-7.5, 0.0, -17.5), 3.0, 1.75, 2.2, true],
+		[Vector3(-3.2, 0.0, 2.5), 1.8, 1.1, 0.0, false],
+		[Vector3(-2.0, 0.0, -4.0), 2.6, 1.45, 1.1, false],
+		[Vector3(-4.8, 0.0, -13.5), 2.4, 1.75, 2.2, true],
 	]
 	for cfg: Array in movers:
 		var mover: Node3D = RangeTargetScript.new()
@@ -976,7 +979,7 @@ func _build_fx_pools() -> void:
 		_puff_timers.append(0.0)
 
 	# Pre-warm all 3 unshaded FX materials in front of spawn camera for 2 frames so first shot never stalls.
-	var warm_pos: Vector3 = Vector3(0.0, 1.4, 17.5)
+	var warm_pos: Vector3 = Vector3(0.0, 1.4, 12.5)
 	_tracer_nodes[0].position = warm_pos
 	_tracer_nodes[0].scale = Vector3.ONE * 0.01
 	_tracer_nodes[0].visible = true
@@ -1153,7 +1156,7 @@ func _add_ramp(x: float, z_start: float, z_end: float, rise: float, width: float
 
 func _spawn_player_and_controls() -> void:
 	_player = PlayerControllerScript.new()
-	_player.position = Vector3(0.0, 0.05, 21.5)
+	_player.position = Vector3(0.0, 0.05, 16.5)
 	add_child(_player)
 
 	var ui_layer: CanvasLayer = CanvasLayer.new()

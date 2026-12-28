@@ -32,8 +32,8 @@ void fragment() {
 	float dist = length(p);
 	float cam_dist = length(v_world_pos - CAMERA_POSITION_WORLD);
 
-	// Terrain3D-style painted RGBA control splat mapped across [-180, 180].
-	vec2 splat_uv = clamp((p + 180.0) / 360.0, 0.0, 1.0);
+	// Terrain3D-style painted RGBA control splat mapped across [-95, 95].
+	vec2 splat_uv = clamp((p + 95.0) / 190.0, 0.0, 1.0);
 	vec4 splat = texture(splat_map, splat_uv);
 
 	// Two single-scale reads from existing camp textures (0 extra APK bytes).
@@ -66,7 +66,7 @@ void fragment() {
 	col = mix(col, c_rock, w_rock * 0.92);
 
 	// Warm desert horizon aerial blend matching maglock_sky.gdshader.
-	float haze_t = smoothstep(88.0, 192.0, dist);
+	float haze_t = smoothstep(48.0, 98.0, dist);
 	col = mix(col, haze_color, haze_t * 0.45);
 
 	// Skip normal map read completely past 16 m (precomputed derivatives keep Vulkan quads safe).
