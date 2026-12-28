@@ -160,9 +160,21 @@ func _init_materials() -> void:
 	_mat_steel_galv = _make_mat(Color(0.584, 0.576, 0.553), 0.72)
 	_mat_steel_galv.metallic = 0.35
 	_mat_wire_strand = _make_mat(Color(0.353, 0.345, 0.329), 0.85)
-	_mat_sandbag = _make_mat(Color(0.612, 0.533, 0.408), 0.96)
-	_apply_pbr(_mat_sandbag, "res://assets/textures/tent_fabric", false, false, Color(0.76, 0.66, 0.51))
-	_mat_sandbag.uv1_scale = Vector3(2.0, 2.0, 2.0)
+	_mat_sandbag = _make_mat(Color(0.68, 0.59, 0.45), 0.96)
+	var sb_diff: String = "res://assets/textures/sandbag_diff.jpg"
+	var sb_nor: String = "res://assets/textures/sandbag_nor.jpg"
+	if ResourceLoader.exists(sb_diff):
+		var sb_dtex: Texture2D = load(sb_diff) as Texture2D
+		if sb_dtex != null:
+			_mat_sandbag.albedo_texture = sb_dtex
+	if ResourceLoader.exists(sb_nor):
+		var sb_ntex: Texture2D = load(sb_nor) as Texture2D
+		if sb_ntex != null:
+			_mat_sandbag.normal_enabled = true
+			_mat_sandbag.normal_texture = sb_ntex
+			_mat_sandbag.normal_scale = 0.9
+	_mat_sandbag.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	_mat_sandbag.uv1_scale = Vector3(2.2, 2.2, 2.2)
 	_mat_beacon = _make_mat(Color(1.0, 0.18, 0.12), 1.0, true)
 	_mat_tracer = _make_mat(Color(1.0, 0.90, 0.58), 1.0, true)
 	_mat_puff_world = _make_mat(Color(0.84, 0.80, 0.72), 1.0, true)

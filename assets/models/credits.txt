@@ -1,0 +1,13 @@
+Asset Credits — MagLock
+
+Sandbag Woven Burlap Texture Set (1K JPG Fallback)
+- Files:
+  - assets/textures/sandbag_diff.jpg (923 KB, 1024x1024)
+  - assets/textures/sandbag_nor.jpg (1051 KB, 1024x1024, OpenGL normal map)
+- Asset Name: Hessian 380 (Poly Haven)
+- Source: https://polyhaven.com/a/hessian_380
+- Direct Files:
+  - https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/hessian_380/hessian_380_diff_1k.jpg
+  - https://dl.polyhaven.org/file/ph-assets/Textures/jpg/1k/hessian_380/hessian_380_nor_gl_1k.jpg
+- License: CC0 1.0 Universal (Public Domain) — https://creativecommons.org/publicdomain/zero/1.0/
+- Note: Automated .glb download from Poly Pizza was blocked (HTTP 403 / Cloudflare) and no direct CC0 low-poly sandbag .glb URL was available from Quaternius, Kenney, or OpenGameArt, so the 1K JPG CC0 burlap texture fallback was fetched instead.
