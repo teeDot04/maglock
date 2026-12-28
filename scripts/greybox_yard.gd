@@ -852,6 +852,7 @@ func _build_zone_b_range() -> void:
 	# Open-ended Range Canopy (decimated military_tent_hangar.glb) centered at (12.0, 0.0, 14.5).
 	# add_box_collider = false so player walks straight inside freely.
 	_place_glb("res://assets/models/military_tent_hangar.glb", Vector3(12.0, 0.0, 14.5), 0.0, 4.2, true, false)
+	_style_hangar_tent()
 
 	# 3 wooden firing tables along z = 12.5 with sandbag rests and thin static collision.
 	for tx: float in [8.0, 12.0, 16.0]:
@@ -1681,3 +1682,40 @@ func _refresh_stats_label() -> void:
 		_hud_stats.text = "%d FPS (%.1f ms) | CPU %.1f ms | %s %.1f m/s | %s" % [fps, ms, cpu_ms, _stance_label, spd, hz_s]
 	else:
 		_hud_stats.text = "%d FPS (%.1f ms) | %s %.1f m/s | %s" % [fps, ms, _stance_label, spd, hz_s]
+
+
+func _style_hangar_tent() -> void:
+	for n: Node in find_children("*", "Node3D", true, false):
+		if not n.scene_file_path.ends_with("military_tent_hangar.glb"):
+			continue
+		var meshes: Array[Node] = n.find_children("*", "MeshInstance3D", true, false)
+		if n is MeshInstance3D:
+			meshes.append(n)
+		for child: Node in meshes:
+			var mi: MeshInstance3D = child as MeshInstance3D
+			if mi == null or mi.mesh == null:
+				continue
+			var has_structure: bool = false
+			var has_tent: bool = false
+			for s: int in range(mi.mesh.get_surface_count()):
+				var mat: Material = mi.get_active_material(s)
+				if not (mat is StandardMaterial3D):
+					continue
+				var mname: String = mat.resource_name.to_lower()
+				var dup: StandardMaterial3D = mat.duplicate() as StandardMaterial3D
+				dup.metallic = 0.0
+				dup.metallic_texture = null
+				dup.roughness_texture = null
+				if "tent" in mname:
+					has_tent = true
+					dup.albedo_color = Color(0.82, 0.93, 0.86, 1.0)
+					dup.roughness = 0.92
+				elif "structure" in mname:
+					has_structure = true
+					dup.albedo_color = Color(0.28, 0.29, 0.24, 1.0)
+					dup.roughness = 0.88
+				else:
+					continue
+				mi.set_surface_override_material(s, dup)
+			if has_structure and not has_tent:
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
