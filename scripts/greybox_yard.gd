@@ -36,6 +36,9 @@ var _mat_foliage: StandardMaterial3D
 var _mat_rock_light: StandardMaterial3D
 var _mat_rock_dark: StandardMaterial3D
 var _mat_grass: StandardMaterial3D
+var _mat_steel_galv: StandardMaterial3D
+var _mat_wire_strand: StandardMaterial3D
+var _mat_sandbag: StandardMaterial3D
 var _mat_beacon: StandardMaterial3D
 var _mat_tracer: StandardMaterial3D
 var _mat_puff_world: StandardMaterial3D
@@ -154,6 +157,12 @@ func _init_materials() -> void:
 	_mat_rock_dark = _make_mat(Color(0.39, 0.34, 0.28), 0.96)
 	_mat_grass = _make_mat(Color(0.64, 0.56, 0.35), 0.98)
 	_mat_grass.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_mat_steel_galv = _make_mat(Color(0.584, 0.576, 0.553), 0.72)
+	_mat_steel_galv.metallic = 0.35
+	_mat_wire_strand = _make_mat(Color(0.353, 0.345, 0.329), 0.85)
+	_mat_sandbag = _make_mat(Color(0.612, 0.533, 0.408), 0.96)
+	_apply_pbr(_mat_sandbag, "res://assets/textures/tent_fabric", false, false, Color(0.76, 0.66, 0.51))
+	_mat_sandbag.uv1_scale = Vector3(2.0, 2.0, 2.0)
 	_mat_beacon = _make_mat(Color(1.0, 0.18, 0.12), 1.0, true)
 	_mat_tracer = _make_mat(Color(1.0, 0.90, 0.58), 1.0, true)
 	_mat_puff_world = _make_mat(Color(0.84, 0.80, 0.72), 1.0, true)
@@ -505,32 +514,111 @@ func _build_ground_and_markings() -> void:
 
 
 func _build_perimeter_fence() -> void:
-	_add_fence_run(Vector3(-22.0, 0.0, -23.0), Vector3(22.0, 0.0, -23.0), 1.0)
-	_add_fence_run(Vector3(-22.0, 0.0, -23.0), Vector3(-22.0, 0.0, 23.0), -1.0)
-	_add_fence_run(Vector3(22.0, 0.0, -23.0), Vector3(22.0, 0.0, 23.0), 1.0)
-	_add_fence_run(Vector3(-22.0, 0.0, 23.0), Vector3(-3.5, 0.0, 23.0), -1.0)
-	_add_fence_run(Vector3(4.5, 0.0, 23.0), Vector3(22.0, 0.0, 23.0), -1.0)
+	const FENCE_X: float = 22.0
+	const FENCE_Z: float = 23.0
+	const POST_H: float = 2.10
+	const OUTRIGGER_LEN: float = 0.48
+	const OUTRIGGER_TILT: float = 0.58
+	const PED_LEFT: float = -4.6
+	const PED_RIGHT: float = -3.5
+	const GATE_LEFT: float = -3.5
+	const GATE_RIGHT: float = 2.1
+	# North, West, East full runs.
+	_add_fence_run(Vector3(-FENCE_X, 0.0, -FENCE_Z), Vector3(FENCE_X, 0.0, -FENCE_Z), POST_H, OUTRIGGER_LEN, OUTRIGGER_TILT, Vector3.FORWARD)
+	_add_fence_run(Vector3(-FENCE_X, 0.0, -FENCE_Z), Vector3(-FENCE_X, 0.0, FENCE_Z), POST_H, OUTRIGGER_LEN, OUTRIGGER_TILT, Vector3.LEFT)
+	_add_fence_run(Vector3(FENCE_X, 0.0, -FENCE_Z), Vector3(FENCE_X, 0.0, FENCE_Z), POST_H, OUTRIGGER_LEN, OUTRIGGER_TILT, Vector3.RIGHT)
+	# South run split around the pedestrian + vehicle gate opening.
+	_add_fence_run(Vector3(-FENCE_X, 0.0, FENCE_Z), Vector3(PED_LEFT, 0.0, FENCE_Z), POST_H, OUTRIGGER_LEN, OUTRIGGER_TILT, Vector3.BACK)
+	_add_fence_run(Vector3(GATE_RIGHT, 0.0, FENCE_Z), Vector3(FENCE_X, 0.0, FENCE_Z), POST_H, OUTRIGGER_LEN, OUTRIGGER_TILT, Vector3.BACK)
+	# Batched diagonal corner braces matching the Kitengela outpost silhouette.
+	_add_fence_brace(Vector3(-FENCE_X, 1.55, FENCE_Z), Vector3(-FENCE_X + 2.2, 0.08, FENCE_Z))
+	_add_fence_brace(Vector3(-FENCE_X, 1.55, FENCE_Z), Vector3(-FENCE_X, 0.08, FENCE_Z - 2.2))
+	_add_fence_brace(Vector3(FENCE_X, 1.55, FENCE_Z), Vector3(FENCE_X - 2.2, 0.08, FENCE_Z))
+	_add_fence_brace(Vector3(FENCE_X, 1.55, FENCE_Z), Vector3(FENCE_X, 0.08, FENCE_Z - 2.2))
+	# Gate steel frame posts & 1.1 m pedestrian wire gate.
+	_add_box(Vector3(PED_LEFT, POST_H * 0.5, FENCE_Z), Vector3(0.09, POST_H, 0.09), _mat_steel_galv, false, true)
+	_add_box(Vector3(PED_RIGHT, POST_H * 0.5, FENCE_Z), Vector3(0.09, POST_H, 0.09), _mat_steel_galv, false, true)
+	_add_box(Vector3(GATE_RIGHT, POST_H * 0.5, FENCE_Z), Vector3(0.11, POST_H, 0.11), _mat_steel_galv, false, true)
+	var ped_mid_x: float = (PED_LEFT + PED_RIGHT) * 0.5
+	var ped_w: float = PED_RIGHT - PED_LEFT
+	_add_box(Vector3(ped_mid_x, 1.98, FENCE_Z), Vector3(ped_w, 0.05, 0.05), _mat_steel_galv, false, false)
+	_add_box(Vector3(ped_mid_x, 0.16, FENCE_Z), Vector3(ped_w, 0.05, 0.05), _mat_steel_galv, false, false)
+	_add_box(Vector3(ped_mid_x, 1.07, FENCE_Z), Vector3(ped_w, 0.04, 0.04), _mat_steel_galv, false, false)
+	for i: int in range(4):
+		var wx: float = PED_LEFT + (ped_w / 4.0) * (float(i) + 0.5)
+		_add_box(Vector3(wx, 1.07, FENCE_Z), Vector3(0.025, 1.80, 0.025), _mat_wire_strand, false, false)
+	# Vehicle drop-bar housing + striped red/white arm across the vehicle lane.
+	var lane_w: float = GATE_RIGHT - GATE_LEFT
+	_add_box(Vector3(GATE_RIGHT + 0.22, 0.58, FENCE_Z), Vector3(0.32, 1.16, 0.34), _mat_steel_galv, true, true)
+	const STRIPES: int = 8
+	var seg_w: float = lane_w / float(STRIPES)
+	for s: int in range(STRIPES):
+		var sx: float = GATE_RIGHT - seg_w * (float(s) + 0.5)
+		var bar_mat: StandardMaterial3D = _mat_rust if (s % 2 == 0) else _mat_white
+		_add_box(Vector3(sx, 1.02, FENCE_Z), Vector3(seg_w, 0.09, 0.09), bar_mat, false, false)
+	# Low stacked 4-row burlap sandbag wings flanking the gate (right wing clears drop-bar housing).
+	_add_sandbag_wing(Vector3(PED_LEFT - 1.35, 0.0, FENCE_Z + 0.32), 2.55, 0.96, 0.65)
+	_add_sandbag_wing(Vector3(GATE_RIGHT + 1.85, 0.0, FENCE_Z + 0.32), 2.65, 0.96, 0.65)
 
 
-func _add_fence_run(p0: Vector3, p1: Vector3, out_sign: float) -> void:
-	var diff: Vector3 = p1 - p0
-	var length: float = diff.length()
-	var mid: Vector3 = (p0 + p1) * 0.5
-	var yaw: float = atan2(diff.x, diff.z)
-	var out_dir: Vector3 = Vector3(cos(yaw), 0.0, -sin(yaw)) * out_sign
-	# Concrete curb + invisible full-height collision barrier on layer 1.
-	_add_box_rot(mid + Vector3(0.0, 0.15, 0.0), Vector3(0.24, 0.30, length), _mat_apron, Vector3(0.0, yaw, 0.0), false, true)
-	_add_collider_only(mid + Vector3(0.0, 1.35, 0.0), Vector3(0.22, 2.70, length), Vector3(0.0, yaw, 0.0))
-	# 3 thin horizontal steel rails + angled top barbed-wire stringer.
-	for ry: float in [0.85, 1.50, 2.15]:
-		_add_box_rot(mid + Vector3(0.0, ry, 0.0), Vector3(0.05, 0.04, length), _mat_steel, Vector3(0.0, yaw, 0.0), false, false)
-	_add_box_rot(mid + out_dir * 0.24 + Vector3(0.0, 2.66, 0.0), Vector3(0.04, 0.04, length), _mat_steel, Vector3(0.0, yaw, 0.0), false, false)
-	var count: int = maxi(1, int(ceilf(length / 6.0)))
-	for i: int in range(count + 1):
-		var t: float = float(i) / float(count)
-		var pos: Vector3 = p0.lerp(p1, t)
-		_add_box_rot(pos + Vector3(0.0, 1.30, 0.0), Vector3(0.10, 2.60, 0.10), _mat_steel, Vector3(0.0, yaw, 0.0), false, false)
-		_add_box_rot(pos + out_dir * 0.14 + Vector3(0.0, 2.58, 0.0), Vector3(0.38, 0.05, 0.05), _mat_steel, Vector3(0.0, yaw, 0.60 * out_sign), false, false)
+func _add_fence_run(start_p: Vector3, end_p: Vector3, post_h: float, out_len: float, out_tilt: float, out_dir: Vector3) -> void:
+	var run_vec: Vector3 = end_p - start_p
+	var total_len: float = run_vec.length()
+	if total_len < 0.2:
+		return
+	var dir: Vector3 = run_vec / total_len
+	var mid: Vector3 = (start_p + end_p) * 0.5
+	var along_x: bool = absf(dir.x) > absf(dir.z)
+	# Single invisible collision wall on layer 1 for the entire fence run.
+	var col_size: Vector3 = Vector3(total_len, post_h, 0.14) if along_x else Vector3(0.14, post_h, total_len)
+	_add_collider_only(Vector3(mid.x, post_h * 0.5, mid.z), col_size, Vector3.ZERO)
+	# Concrete curb base + thin horizontal steel rails + wire strands (no alpha-cutout cost).
+	var curb_sz: Vector3 = Vector3(total_len, 0.20, 0.20) if along_x else Vector3(0.20, 0.20, total_len)
+	_add_box(Vector3(mid.x, 0.10, mid.z), curb_sz, _mat_apron, false, false)
+	for ry: float in [0.18, 1.08, 2.04]:
+		var rail_sz: Vector3 = Vector3(total_len, 0.045, 0.045) if along_x else Vector3(0.045, 0.045, total_len)
+		_add_box(Vector3(mid.x, ry, mid.z), rail_sz, _mat_steel_galv, false, false)
+	for wy: float in [0.58, 1.56]:
+		var wire_sz: Vector3 = Vector3(total_len, 0.018, 0.018) if along_x else Vector3(0.018, 0.018, total_len)
+		_add_box(Vector3(mid.x, wy, mid.z), wire_sz, _mat_wire_strand, false, false)
+	# Top barbed-wire strands along the angled outrigger.
+	for i: int in range(2):
+		var t: float = 0.55 if i == 0 else 0.95
+		var barb_pos: Vector3 = Vector3(mid.x, post_h + sin(out_tilt) * out_len * t, mid.z) + out_dir * (cos(out_tilt) * out_len * t)
+		var barb_sz: Vector3 = Vector3(total_len, 0.016, 0.016) if along_x else Vector3(0.016, 0.016, total_len)
+		_add_box(barb_pos, barb_sz, _mat_wire_strand, false, false)
+	# Galvanized steel posts every ~3.8 m + batched angled Y-outrigger arm.
+	var steps: int = maxi(1, int(ceilf(total_len / 3.8)))
+	for i: int in range(steps + 1):
+		var p: Vector3 = start_p.lerp(end_p, float(i) / float(steps))
+		_add_box(Vector3(p.x, post_h * 0.5, p.z), Vector3(0.065, post_h, 0.065), _mat_steel_galv, false, false)
+		var arm_center: Vector3 = Vector3(p.x, post_h + sin(out_tilt) * out_len * 0.5, p.z) + out_dir * (cos(out_tilt) * out_len * 0.5)
+		var arm_sz: Vector3 = Vector3(0.045, 0.045, out_len) if along_x else Vector3(out_len, 0.045, 0.045)
+		_add_box_rot(arm_center, arm_sz, _mat_steel_galv, Vector3(-out_tilt * out_dir.z, 0.0, out_tilt * out_dir.x), false, false)
+
+
+func _add_fence_brace(top_p: Vector3, bot_p: Vector3) -> void:
+	var vec: Vector3 = bot_p - top_p
+	var length: float = vec.length()
+	var mid: Vector3 = (top_p + bot_p) * 0.5
+	var basis: Basis = Basis.looking_at(vec.normalized(), Vector3.UP)
+	var xf: Transform3D = Transform3D(basis * Basis.from_scale(Vector3(0.048, 0.048, length)), mid)
+	_queue_mesh(_unit_box, xf, _mat_steel_galv, false)
+
+
+func _add_sandbag_wing(center: Vector3, width: float, height: float, depth: float) -> void:
+	const ROWS: int = 4
+	var row_h: float = height / float(ROWS)
+	for r: int in range(ROWS):
+		var y: float = row_h * (float(r) + 0.5)
+		var cols: int = maxi(2, int(roundf(width / 0.52)))
+		var bag_w: float = width / float(cols)
+		var stagger: float = 0.14 if (r % 2 == 1) else 0.0
+		for c: int in range(cols):
+			var bx: float = center.x - width * 0.5 + bag_w * (float(c) + 0.5) + stagger * 0.35
+			var bz: float = center.z + (0.04 if ((c + r) % 2 == 0) else -0.04)
+			_add_box(Vector3(bx, y, bz), Vector3(bag_w * 0.94, row_h * 0.92, depth * (1.0 - float(r) * 0.06)), _mat_sandbag, r == 0, false)
+	_add_collider_only(Vector3(center.x, height * 0.5, center.z), Vector3(width, height, depth), Vector3.ZERO)
 
 
 func _build_range_lane() -> void:
@@ -672,17 +760,10 @@ func _build_helipad_and_chopper() -> void:
 
 
 func _build_south_gate_and_trucks() -> void:
-	# Guard booth + flanking Hesco wings + raised red/white drop-bar arm at gate x in [-3.5, 4.5].
+	# Guard booth positioned just inside the pedestrian gate & left sandbag wing.
 	_add_box(Vector3(-5.0, 1.25, 21.5), Vector3(2.2, 2.5, 2.2), _mat_tan, true, true)
 	_add_box(Vector3(-5.0, 2.58, 21.5), Vector3(2.55, 0.18, 2.55), _mat_roof, false, false)
 	_add_box(Vector3(-3.86, 1.65, 21.5), Vector3(0.08, 0.80, 1.4), _mat_glass, false, false)
-	_add_box(Vector3(-8.0, 0.65, 21.8), Vector3(3.8, 1.30, 1.0), _mat_berm, true, true)
-	_add_box(Vector3(6.6, 0.65, 21.8), Vector3(3.8, 1.30, 1.0), _mat_berm, true, true)
-	_add_box(Vector3(-3.2, 0.62, 23.0), Vector3(0.28, 1.24, 0.28), _mat_steel, false, true)
-	var arm_xf: Transform3D = Transform3D(Basis.from_euler(Vector3(0.0, 0.0, 0.66)), Vector3(-3.2, 1.08, 23.0))
-	for i: int in range(6):
-		var seg_xf: Transform3D = arm_xf * Transform3D(Basis.from_scale(Vector3(1.16, 0.11, 0.11)), Vector3(0.58 + float(i) * 1.16, 0.0, 0.0))
-		_queue_mesh(_unit_box, seg_xf, _mat_rust if (i % 2 == 0) else _mat_white, false)
 
 	# 2 armored trucks in west striped bays (facing North -Z).
 	_build_armored_truck(Vector3(-15.5, 0.0, 18.2))
@@ -863,10 +944,10 @@ func _build_rocks_and_grass() -> void:
 	_rock_dark_xfs.clear()
 	_grass_xfs.clear()
 
-	# South Gate & Sandbags (z = 22..24, x = -8..-4 and x = 5..9) + road rut edges.
-	_add_rock_cluster(Vector3(-7.0, 0.0, 23.0), 0.40, 4, 0.4, true, false)
-	_add_rock_cluster(Vector3(-4.2, 0.0, 23.6), 0.26, 3, 1.3, true, false)
-	_add_rock_cluster(Vector3(5.6, 0.0, 23.1), 0.42, 4, 2.2, true, false)
+	# South Gate & Sandbags (z = 23..24, clear of pedestrian gate x = -4.6..-3.5) + road rut edges.
+	_add_rock_cluster(Vector3(-7.6, 0.0, 23.6), 0.40, 4, 0.4, true, false)
+	_add_rock_cluster(Vector3(-8.4, 0.0, 24.1), 0.26, 3, 1.3, true, false)
+	_add_rock_cluster(Vector3(5.8, 0.0, 23.5), 0.42, 4, 2.2, true, false)
 	_add_rock_cluster(Vector3(8.5, 0.0, 23.4), 0.32, 3, 0.9, true, false)
 	for rz: float in [25.5, 28.5, 32.0, 36.0, 41.0, 46.5]:
 		var rc: float = _sample_road_center_x(rz)
