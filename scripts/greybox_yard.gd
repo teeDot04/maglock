@@ -1164,33 +1164,35 @@ func _place_glb(path: String, pos: Vector3, yaw_deg: float, target_height: float
 		push_warning("GLB root is not Node3D: %s" % path)
 		return null
 
-	add_child(instance)
+	var wrapper: Node3D = Node3D.new()
+	wrapper.add_child(instance)
+	add_child(wrapper)
 	_set_subtree_shadow(instance, cast_shadow)
 
-	var local_bounds: AABB = _compute_local_aabb(instance, instance, Transform3D.IDENTITY, false, AABB())
+	var local_bounds: AABB = _compute_local_aabb(instance, Transform3D.IDENTITY, false, AABB())
 	var has_bounds: bool = local_bounds.size.length_squared() > 0.000001
 	var scale_factor: float = 1.0
 	if has_bounds and target_height > 0.001 and local_bounds.size.y > 0.001:
 		scale_factor = target_height / local_bounds.size.y
 
-	instance.scale = Vector3.ONE * scale_factor
-	instance.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
+	wrapper.scale = Vector3.ONE * scale_factor
+	wrapper.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
 
 	if has_bounds:
 		var xf_basis: Basis = Basis.from_euler(Vector3(0.0, deg_to_rad(yaw_deg), 0.0)) * Basis.from_scale(Vector3.ONE * scale_factor)
 		var world_bounds: AABB = _transform_aabb_full(local_bounds, Transform3D(xf_basis, Vector3.ZERO))
-		instance.position = Vector3(pos.x, pos.y - world_bounds.position.y, pos.z)
+		wrapper.position = Vector3(pos.x, pos.y - world_bounds.position.y, pos.z)
 		if add_box_collider and _static_world != null:
-			_add_collider_only(instance.position + world_bounds.get_center(), world_bounds.size, Vector3.ZERO)
+			_add_collider_only(wrapper.position + world_bounds.get_center(), world_bounds.size, Vector3.ZERO)
 	else:
-		instance.position = pos
+		wrapper.position = pos
 
-	return instance
+	return wrapper
 
 
-func _compute_local_aabb(node: Node, root: Node, parent_xf: Transform3D, has_any: bool, acc: AABB) -> AABB:
+func _compute_local_aabb(node: Node, parent_xf: Transform3D, has_any: bool, acc: AABB) -> AABB:
 	var cur_xf: Transform3D = parent_xf
-	if node != root and node is Node3D:
+	if node is Node3D:
 		cur_xf = parent_xf * (node as Node3D).transform
 	if node is MeshInstance3D:
 		var mi: MeshInstance3D = node as MeshInstance3D
@@ -1202,7 +1204,7 @@ func _compute_local_aabb(node: Node, root: Node, parent_xf: Transform3D, has_any
 			else:
 				acc = acc.merge(mi_aabb)
 	for child: Node in node.get_children():
-		var child_acc: AABB = _compute_local_aabb(child, root, cur_xf, has_any, acc)
+		var child_acc: AABB = _compute_local_aabb(child, cur_xf, has_any, acc)
 		if child_acc.size.length_squared() > 0.000001:
 			acc = child_acc
 			has_any = true
