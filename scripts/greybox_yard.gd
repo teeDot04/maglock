@@ -1695,27 +1695,63 @@ func _style_hangar_tent() -> void:
 			var mi: MeshInstance3D = child as MeshInstance3D
 			if mi == null or mi.mesh == null:
 				continue
+			var scount: int = mi.mesh.get_surface_count()
 			var has_structure: bool = false
 			var has_tent: bool = false
-			for s: int in range(mi.mesh.get_surface_count()):
+			var mat_list: Array[Material] = []
+			var is_rib: Array[bool] = []
+			for s: int in range(scount):
 				var mat: Material = mi.get_active_material(s)
-				if not (mat is StandardMaterial3D):
-					continue
-				var mname: String = mat.resource_name.to_lower()
-				var dup: StandardMaterial3D = mat.duplicate() as StandardMaterial3D
-				dup.metallic = 0.0
-				dup.metallic_texture = null
-				dup.roughness_texture = null
-				if "tent" in mname:
-					has_tent = true
-					dup.albedo_color = Color(0.82, 0.93, 0.86, 1.0)
-					dup.roughness = 0.92
-				elif "structure" in mname:
-					has_structure = true
-					dup.albedo_color = Color(0.28, 0.29, 0.24, 1.0)
-					dup.roughness = 0.88
+				if mat is StandardMaterial3D:
+					var mname: String = mat.resource_name.to_lower()
+					var dup: StandardMaterial3D = mat.duplicate() as StandardMaterial3D
+					dup.metallic = 0.0
+					dup.metallic_texture = null
+					dup.roughness_texture = null
+					if "tent" in mname:
+						has_tent = true
+						dup.albedo_color = Color(0.82, 0.93, 0.86, 1.0)
+						dup.roughness = 0.92
+						mat_list.append(dup)
+						is_rib.append(false)
+					elif "structure" in mname:
+						has_structure = true
+						dup.albedo_color = Color(0.28, 0.29, 0.24, 1.0)
+						dup.roughness = 0.88
+						dup.normal_enabled = false
+						mat_list.append(dup)
+						is_rib.append(true)
+					else:
+						mat_list.append(mat)
+						is_rib.append(false)
 				else:
-					continue
-				mi.set_surface_override_material(s, dup)
-			if has_structure and not has_tent:
-				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+					mat_list.append(mat)
+					is_rib.append(false)
+			if has_structure and has_tent and mi.mesh is ArrayMesh and mi.get_parent() != null:
+				var src: ArrayMesh = mi.mesh as ArrayMesh
+				var tent_mesh: ArrayMesh = ArrayMesh.new()
+				var rib_mesh: ArrayMesh = ArrayMesh.new()
+				for s: int in range(scount):
+					var arr: Array = src.surface_get_arrays(s)
+					var ptype: Mesh.PrimitiveType = src.surface_get_primitive_type(s)
+					if is_rib[s]:
+						rib_mesh.add_surface_from_arrays(ptype, arr)
+						rib_mesh.surface_set_material(rib_mesh.get_surface_count() - 1, mat_list[s])
+					else:
+						tent_mesh.add_surface_from_arrays(ptype, arr)
+						tent_mesh.surface_set_material(tent_mesh.get_surface_count() - 1, mat_list[s])
+				for s: int in range(scount):
+					mi.set_surface_override_material(s, null)
+				var rib_mi: MeshInstance3D = MeshInstance3D.new()
+				rib_mi.mesh = rib_mesh
+				rib_mi.transform = mi.transform
+				rib_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				mi.get_parent().add_child(rib_mi)
+				mi.mesh = tent_mesh
+				mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+			else:
+				for s: int in range(scount):
+					if mat_list[s] != null:
+						mi.set_surface_override_material(s, mat_list[s])
+				if has_structure and not has_tent:
+					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
