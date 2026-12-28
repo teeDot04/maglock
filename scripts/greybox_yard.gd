@@ -50,6 +50,9 @@ var _cyl_wheel: CylinderMesh
 var _cyl_dish: CylinderMesh
 var _rock_mesh: ArrayMesh
 var _grass_mesh: ArrayMesh
+var _rock_light_xfs: Array[Transform3D] = []
+var _rock_dark_xfs: Array[Transform3D] = []
+var _grass_xfs: Array[Transform3D] = []
 var _static_world: StaticBody3D
 var _batch_map: Dictionary = {}
 var _batch_sts: Array[SurfaceTool] = []
@@ -162,10 +165,19 @@ func _init_materials() -> void:
 		if t_shader != null:
 			var t_mat: ShaderMaterial = ShaderMaterial.new()
 			t_mat.shader = t_shader
+			t_mat.set_shader_parameter("splat_map", _build_terrain_splat_texture())
 			if ResourceLoader.exists("res://assets/textures/murram_dirt_diff.jpg"):
-				var d_tex: Texture2D = load("res://assets/textures/murram_dirt_diff.jpg") as Texture2D
-				if d_tex != null:
-					t_mat.set_shader_parameter("detail_tex", d_tex)
+				var p_tex: Texture2D = load("res://assets/textures/murram_dirt_diff.jpg") as Texture2D
+				if p_tex != null:
+					t_mat.set_shader_parameter("pebble_tex", p_tex)
+			if ResourceLoader.exists("res://assets/textures/camp_wall_diff.jpg"):
+				var s_tex: Texture2D = load("res://assets/textures/camp_wall_diff.jpg") as Texture2D
+				if s_tex != null:
+					t_mat.set_shader_parameter("sand_tex", s_tex)
+			if ResourceLoader.exists("res://assets/textures/murram_dirt_nor.jpg"):
+				var n_tex: Texture2D = load("res://assets/textures/murram_dirt_nor.jpg") as Texture2D
+				if n_tex != null:
+					t_mat.set_shader_parameter("pebble_nor", n_tex)
 			_mat_terrain = t_mat
 
 	_apply_pbr(_mat_tan, "res://assets/textures/camp_wall", false, true, Color(0.98, 0.93, 0.85))
@@ -290,30 +302,77 @@ func _sample_road_center_x(z: float) -> float:
 	return 1.0 + sin((z - 30.0) * 0.052) * 4.4
 
 
+func _smoothstep01(t: float) -> float:
+	var c: float = clampf(t, 0.0, 1.0)
+	return c * c * (3.0 - 2.0 * c)
+
+
+func _build_terrain_splat_texture() -> ImageTexture:
+	# 128x128 RGBA8 splat (64 KB, ~1 ms build, zero .import sidecars):
+	# R = golden straw grass, G = camp gravel, B = road/ruts/fence dirt, A = bluff rock scree.
+	const RES: int = 128
+	var img: Image = Image.create(RES, RES, false, Image.FORMAT_RGBA8)
+	for py: int in range(RES):
+		var wz: float = lerpf(-180.0, 180.0, (float(py) + 0.5) / float(RES))
+		for px: int in range(RES):
+			var wx: float = lerpf(-180.0, 180.0, (float(px) + 0.5) / float(RES))
+			var n1: float = 0.5 + 0.5 * sin(wx * 0.044 + 0.4) * cos(wz * 0.039 - 0.3)
+			var n2: float = 0.5 + 0.5 * sin((wx - wz) * 0.031 + 1.2)
+			var macro: float = clampf(n1 * 0.62 + n2 * 0.38, 0.0, 1.0)
+
+			var out_camp: float = _smoothstep01((maxf(absf(wx), absf(wz)) - 22.0) / 14.0)
+			var r_straw: float = _smoothstep01((macro - 0.32) / 0.40) * lerpf(0.18, 0.92, out_camp)
+
+			var wob: float = sin(wx * 0.09) * 2.5 + cos(wz * 0.08) * 2.0
+			var gx: float = 1.0 - _smoothstep01((absf(wx) + wob * 0.4 - 18.0) / 13.0)
+			var gz: float = 1.0 - _smoothstep01((absf(wz) - wob * 0.3 - 20.0) / 12.0)
+			var spill: float = exp(-(((wx - 1.5) * (wx - 1.5)) / 62.0 + ((wz - 36.0) * (wz - 36.0)) / 46.0))
+			var g_gravel: float = clampf(gx * gz * 0.58 + spill * 0.68, 0.0, 0.85)
+
+			var rc: float = _sample_road_center_x(wz)
+			var rd: float = absf(wx - rc)
+			var rz: float = _smoothstep01((wz - 21.0) / 9.0) * (1.0 - _smoothstep01((wz - 116.0) / 28.0))
+			var road_bed: float = (1.0 - _smoothstep01((rd - 2.6) / 4.6)) * rz * 0.48
+			var rut: float = (1.0 - _smoothstep01((absf(rd - 1.48) - 0.25) / 0.72)) * rz * 0.92
+			var fence_d: float = minf(absf(absf(wx) - 30.0), absf(absf(wz) - 32.0))
+			var in_fence: float = 1.0 - _smoothstep01((maxf(absf(wx), absf(wz)) - 32.0) / 6.0)
+			var fence_band: float = (1.0 - _smoothstep01(fence_d / 3.8)) * in_fence * 0.46
+			var b_rut: float = clampf(maxf(maxf(rut, road_bed), fence_band), 0.0, 1.0)
+			# Clear golden straw off the compacted roadbed and central gravel lane.
+			r_straw *= (1.0 - clampf(road_bed * 1.45 + rut, 0.0, 0.95))
+
+			var dx_b: float = wx + 22.0
+			var dz_b: float = wz + 68.0
+			var bluff_m: float = exp(-((dx_b * dx_b) / 1450.0 + (dz_b * dz_b) / 420.0))
+			var a_rock: float = clampf(bluff_m * 0.92 + (_sample_hill_y(wx, wz) / 24.0) * 0.35, 0.0, 1.0)
+
+			img.set_pixel(px, py, Color(r_straw, g_gravel, b_rut, a_rock))
+	return ImageTexture.create_from_image(img)
+
+
 func _sample_hill_y(x: float, z: float) -> float:
 	var r: float = sqrt(x * x + z * z)
-	if r <= 40.0:
+	if r <= 38.0:
 		return 0.0
-	var t_in: float = clampf((r - 40.0) / 58.0, 0.0, 1.0)
-	var rise: float = t_in * t_in * (3.0 - 2.0 * t_in)
-	var t_out: float = clampf((180.0 - r) / 36.0, 0.0, 1.0)
-	var fade_out: float = t_out * t_out * (3.0 - 2.0 * t_out)
+	var t_in: float = _smoothstep01((r - 38.0) / 56.0)
+	var t_out: float = _smoothstep01((182.0 - r) / 36.0)
 	var ang: float = atan2(z, x)
-	var rolling: float = 5.5 + 3.6 * sin(x * 0.031 + 0.6) * cos(z * 0.028 - 0.3) + 2.8 * sin(ang * 3.0 - 0.8) + 1.8 * cos(ang * 6.0 + 0.4)
-	# Elevated rocky bluff behind camp ops/backstop (-Z/-X), echoing the reference ridge.
+	var rolling: float = 5.4 + 3.5 * sin(x * 0.031 + 0.6) * cos(z * 0.028 - 0.3) + 2.6 * sin(ang * 3.0 - 0.8) + 1.8 * cos(ang * 6.0 + 0.4)
+	# Elevated rocky bluff behind camp ops/backstop (-Z/-X) with subtle terraced ledge relief.
 	var dx_b: float = x + 22.0
-	var dz_b: float = z + 72.0
-	var bluff: float = 12.5 * exp(-((dx_b * dx_b) / 2200.0 + (dz_b * dz_b) / 680.0))
+	var dz_b: float = z + 70.0
+	var bluff_raw: float = 13.0 * exp(-((dx_b * dx_b) / 2200.0 + (dz_b * dz_b) / 680.0))
+	var bluff: float = bluff_raw + (1.15 * sin(bluff_raw * 0.55) if bluff_raw > 2.2 else 0.0)
 	var dx_e: float = x - 88.0
 	var dz_e: float = z + 18.0
-	var east_ridge: float = 7.5 * exp(-((dx_e * dx_e) / 2400.0 + (dz_e * dz_e) / 3600.0))
+	var east_ridge: float = 7.6 * exp(-((dx_e * dx_e) / 2400.0 + (dz_e * dz_e) / 3600.0))
 	# Keep a gentle open corridor along the curving south exit road.
 	var road_clear: float = 1.0
 	if z > 32.0:
 		var road_d: float = absf(x - _sample_road_center_x(z))
-		var rt: float = clampf((road_d - 6.0) / 14.0, 0.0, 1.0)
-		road_clear = 0.14 + 0.86 * (rt * rt * (3.0 - 2.0 * rt))
-	return maxf(0.0, (rolling + bluff + east_ridge) * rise * fade_out * road_clear)
+		var rt: float = _smoothstep01((road_d - 5.5) / 14.0)
+		road_clear = 0.10 + 0.90 * rt
+	return maxf(0.0, (rolling + bluff + east_ridge) * t_in * t_out * road_clear)
 
 
 func _build_savanna_hills() -> void:
@@ -379,8 +438,8 @@ func _build_greybox_geometry() -> void:
 
 
 func _build_unified_terrain() -> void:
-	# Single seamless ground-to-hills mesh (zero seam between yard and savanna slopes).
-	var coords: Array[float] = [-180.0, -140.0, -108.0, -82.0, -62.0, -48.0, -38.0, -28.0, -18.0, -8.0, 0.0, 8.0, 18.0, 28.0, 38.0, 48.0, 62.0, 82.0, 108.0, 140.0, 180.0]
+	# Single seamless ground-to-hills mesh with tighter detail around camp and the rocky bluff.
+	var coords: Array[float] = [-180.0, -142.0, -110.0, -86.0, -68.0, -54.0, -44.0, -36.0, -28.0, -18.0, -9.0, 0.0, 9.0, 18.0, 28.0, 36.0, 44.0, 54.0, 68.0, 86.0, 110.0, 142.0, 180.0]
 	var n: int = coords.size()
 	var pts: Array[Vector3] = []
 	var norms: Array[Vector3] = []
@@ -746,11 +805,14 @@ func _build_grass_mesh() -> ArrayMesh:
 	return st.commit()
 
 
-func _add_rock(pos: Vector3, scale_v: Vector3, yaw: float, dark: bool, cast_shadow: bool) -> void:
+func _add_rock(pos: Vector3, scale_v: Vector3, yaw: float, dark: bool, _cast_shadow: bool) -> void:
 	var gy: float = _sample_hill_y(pos.x, pos.z)
 	var seated: Vector3 = Vector3(pos.x, gy - 0.10, pos.z)
 	var xf: Transform3D = Transform3D(Basis(Vector3.UP, yaw).scaled(scale_v), seated)
-	_queue_mesh(_rock_mesh, xf, _mat_rock_dark if dark else _mat_rock_light, cast_shadow)
+	if dark:
+		_rock_dark_xfs.append(xf)
+	else:
+		_rock_light_xfs.append(xf)
 	# Collision rule: only boulders taller than 1.2 m receive a simple BoxShape3D collider.
 	if scale_v.y * 1.05 > 1.2:
 		var col_sz: Vector3 = Vector3(scale_v.x * 1.55, scale_v.y * 0.95, scale_v.z * 1.55)
@@ -759,8 +821,23 @@ func _add_rock(pos: Vector3, scale_v: Vector3, yaw: float, dark: bool, cast_shad
 
 func _add_grass_tuft(pos: Vector3, sc: float, yaw: float) -> void:
 	var seated: Vector3 = Vector3(pos.x, _sample_hill_y(pos.x, pos.z), pos.z)
-	var xf: Transform3D = Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(sc, sc * 0.95, sc)), seated)
-	_queue_mesh(_grass_mesh, xf, _mat_grass, false)
+	_grass_xfs.append(Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3(sc, sc * 0.95, sc)), seated))
+
+
+func _commit_multimesh(mesh: Mesh, mat: Material, xfs: Array[Transform3D]) -> void:
+	if xfs.is_empty():
+		return
+	var mm: MultiMesh = MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = xfs.size()
+	for i: int in range(xfs.size()):
+		mm.set_instance_transform(i, xfs[i])
+	var mmi: MultiMeshInstance3D = MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	mmi.material_override = mat
+	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mmi)
 
 
 func _add_rock_cluster(center: Vector3, base_scale: float, count: int, seed_ang: float, with_grass: bool, allow_shadow: bool) -> void:
@@ -772,22 +849,28 @@ func _add_rock_cluster(center: Vector3, base_scale: float, count: int, seed_ang:
 		var p: Vector3 = center + Vector3(cos(a) * dist, 0.0, sin(a) * dist)
 		_add_rock(p, sv, a * 0.7, (i % 2 == 1), allow_shadow and i == 0 and sv.y > 0.45)
 	if with_grass:
-		for g: int in range(2 + (count % 2)):
-			var ga: float = seed_ang + 0.9 + float(g) * 2.4
-			var gd: float = base_scale * (1.05 + 0.35 * float(g))
-			_add_grass_tuft(center + Vector3(cos(ga) * gd, 0.0, sin(ga) * gd), clampf(0.85 + base_scale * 0.22, 0.85, 1.45), ga)
+		for g: int in range(3 + (count % 2)):
+			var ga: float = seed_ang + 0.8 + float(g) * 1.95
+			var gd: float = base_scale * (1.02 + 0.32 * float(g))
+			_add_grass_tuft(center + Vector3(cos(ga) * gd, 0.0, sin(ga) * gd), clampf(0.82 + base_scale * 0.24, 0.82, 1.55), ga)
 
 
 func _build_rocks_and_grass() -> void:
+	_rock_light_xfs.clear()
+	_rock_dark_xfs.clear()
+	_grass_xfs.clear()
+
 	# South Gate & Sandbags (z = 29..33, x = -8..-4 and x = 5..10) + road rut edges.
 	_add_rock_cluster(Vector3(-7.4, 0.0, 31.7), 0.42, 4, 0.4, true, false)
 	_add_rock_cluster(Vector3(-4.4, 0.0, 32.3), 0.28, 3, 1.3, true, false)
 	_add_rock_cluster(Vector3(6.2, 0.0, 31.8), 0.44, 4, 2.2, true, false)
 	_add_rock_cluster(Vector3(9.4, 0.0, 32.1), 0.34, 3, 0.9, true, false)
-	_add_grass_tuft(Vector3(-4.2, 0.0, 35.4), 0.95, 0.3)
-	_add_grass_tuft(Vector3(6.0, 0.0, 36.2), 1.05, 1.7)
-	_add_grass_tuft(Vector3(-4.8, 0.0, 41.5), 1.0, 2.4)
-	_add_grass_tuft(Vector3(6.6, 0.0, 42.8), 1.1, 0.8)
+	for rz: float in [35.0, 38.5, 42.5, 47.0, 52.5, 58.0]:
+		var rc: float = _sample_road_center_x(rz)
+		_add_grass_tuft(Vector3(rc - 4.4 - fmod(rz, 1.7), 0.0, rz), 1.0 + fmod(rz, 0.35), rz * 0.5)
+		_add_grass_tuft(Vector3(rc + 4.2 + fmod(rz, 1.4), 0.0, rz + 1.1), 0.95 + fmod(rz, 0.30), rz * 0.8)
+		_add_rock(Vector3(rc - 3.6 + fmod(rz, 0.9), 0.0, rz + 0.4), Vector3(0.20, 0.12, 0.18), rz, fmod(rz, 2.0) < 1.0, false)
+		_add_rock(Vector3(rc + 3.4 - fmod(rz, 0.8), 0.0, rz - 0.6), Vector3(0.18, 0.11, 0.22), rz * 1.3, fmod(rz, 2.0) >= 1.0, false)
 
 	# Fence Line Anchors (2-3 irregular clusters per side hugging perimeter posts).
 	var fence_clusters: Array[Array] = [
@@ -812,6 +895,15 @@ func _build_rocks_and_grass() -> void:
 	for gx: float in [-13.0, -6.5, 1.5, 6.2]:
 		_add_grass_tuft(Vector3(gx, 0.0, -31.1), 1.05, gx * 0.4)
 
+	# Scattered small surface pebbles near gate mouth & gravel apron border (visual-only).
+	for pi: int in range(36):
+		var a: float = float(pi) * 2.39996
+		var pr: float = 3.0 + float(pi % 7) * 1.4
+		var px: float = 1.0 + cos(a) * pr
+		var pz: float = 36.0 + sin(a) * (pr * 0.72)
+		var ps: float = 0.09 + float(pi % 4) * 0.035
+		_add_rock(Vector3(px, 0.0, pz), Vector3(ps * 1.2, ps * 0.55, ps), a, (pi % 3 == 0), false)
+
 	# Ridge / Hill Base boulder clusters + rocky bluff outcrop behind camp ops (-Z/-X).
 	var ridge_clusters: Array[Array] = [
 		[Vector3(-36.0, 0.0, -56.0), 2.55, 4, 0.3],
@@ -828,6 +920,14 @@ func _build_rocks_and_grass() -> void:
 	]
 	for rcfg: Array in ridge_clusters:
 		_add_rock_cluster(rcfg[0] as Vector3, float(rcfg[1]), int(rcfg[2]), float(rcfg[3]), true, false)
+
+	# Commit instanced rocks & dry straw grass tufts as 3 frustum-culled MultiMesh draw calls.
+	_commit_multimesh(_rock_mesh, _mat_rock_light, _rock_light_xfs)
+	_commit_multimesh(_rock_mesh, _mat_rock_dark, _rock_dark_xfs)
+	_commit_multimesh(_grass_mesh, _mat_grass, _grass_xfs)
+	_rock_light_xfs.clear()
+	_rock_dark_xfs.clear()
+	_grass_xfs.clear()
 
 
 func _build_range_tracks() -> void:
