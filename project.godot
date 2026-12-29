@@ -31,6 +31,8 @@ renderer/rendering_method="mobile"
 renderer/rendering_method.mobile="mobile"
 textures/vram_compression/import_etc2_astc=true
 scaling_3d/scale=0.85
+scaling_3d/scale_mode=1
+scaling_3d/fsr_sharpness=0.2
 
 [importer_defaults]
 
