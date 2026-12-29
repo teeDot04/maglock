@@ -26,8 +26,7 @@ Do NOT violate renderer, asset, or scope constraints without explicit approval.
 ## 3. World & Scene Architecture (Kill the Monolith)
 Split `greybox_yard.gd` into modular scenes:
 - `res://scenes/world/camp_hub.tscn` — Concept-image outpost: Operations bunker, helipad + Chinook, tanker, Humvee, olive tent, watchtower, chain-link fence, dirt berms, `WorldEnvironment`, `DirectionalLight3D`, `LightmapGI`, `ReflectionProbe`, terrain splat.
-- `res://scenes/range/firing_range_200m.tscn` — Open canopy, firing tables/benches/rack, distance signs, 2 lateral moving rail targets (20 m, 45 m), 10–200 m steel plates, articulated multi-hitbox dummy.
-- `res://scenes/range/gunsmith_bay.tscn` — **Separate scene** loading trimmed `shooting_range_5lane.glb` strictly for SR/MR gunsmith modification & close-range bullet-reaction testing (NOT instanced inside `camp_hub.tscn`).
+- `res://scenes/range/firing_range_200m.tscn` — Open canopy, firing tables/benches/rack, distance signs, 2 lateral moving rail targets (20 m, 45 m), 10–200 m steel plates, articulated multi-hitbox dummy, and SR/MR tuning (scope zoom, bullet drop, recoil).
 - `res://scenes/props/*.tscn` — Inherited scenes per `.glb` with verified scale, `minY = 0.0`, `ORMMaterial3D` overrides, `VisibilityRange`, and primitive `CollisionShape3D` proxies (no heavy trimeshes).
 - `res://data/weapons/*.tres` — `WeaponData` custom `Resource` (fire rate, recoil, ADS FOV, damage multipliers, tracer speed, audio cues).
 - **Physics:** Jolt (default). Use Godot 4.8 non-allocating space queries / class-instance raycasts; pool tracers (`Trail3D`), impacts, and audio voices.
@@ -37,7 +36,7 @@ Split `greybox_yard.gd` into modular scenes:
 - **3D Pipeline:** Keep raw downloads in `assets/raw_models/` (excluded from Git `main` / APK). Run Blender CLI (`bpy`) to normalize meters, `minY = 0.0`, identity transforms, split by material, selectively decimate micro-clutter (never fused tarp+ribs in one pass), clamp matte roughness (`≥0.75`, metallic `0.0` on fabric/dirt/concrete/wood/burlap).
 - **glTF-Transform:** `dedup`, `prune`, `weld`, border-locked `simplify`, `resize` (`1024px` heroes, `512px` props, max one `2048px` atlas), JPEG/WebP conversion, **`--compress false` ALWAYS**. Stock Godot rejects Draco (`KHR_draco_mesh_compression`) and `EXT_meshopt_compression`.
 - **Import Flags:** Enable `Import ETC2 ASTC`, delete `.godot/imported/` to force reimport, `mipmaps/generate = true`, and `Preserve Alpha Test Coverage` on alpha-scissor foliage and chain-link cards (`<22 m` distance-gated to limit Early-Z loss).
-- **Target Budgets (LOD0):** Carbine 3.5–8k | Chinook 6–12k | Humvee/Tanker 4–9k | Bunker 0.8–2.5k | Dummy 1.2–3k | Open canopy 1–2.5k | Tent 958 | Watchtower 2,040 | Sandbag cluster 0.4–1k | Crates/props 100–600 | Pines 300–900 (`MultiMesh` + impostor >60 m) | `shooting_range_5lane.glb` trimmed target **≤15–25k** inside `gunsmith_bay.tscn`.
+- **Target Budgets (LOD0):** Carbine 3.5–8k | Chinook 6–12k | Humvee/Tanker 4–9k | Bunker 0.8–2.5k | Dummy 1.2–3k | Open canopy 1–2.5k | Tent 958 | Watchtower 2,040 | Sandbag cluster 0.4–1k | Crates/props 100–600 | Pines 300–900 (`MultiMesh` + impostor >60 m).
 - **Audio:** Short SFX → **WAV QOA** (4.8 default, ~17 KB/s mono). Loops/ambience → **Ogg Vorbis** (~12 KB/s stereo CBR). Fixed pool of `8–12` `AudioStreamPlayer3D` + Audio Bus Reverb (concrete slapback indoors vs dry outdoors).
 - **Android Packaging:** Avoid folders starting with `_` (Gradle drops them). Target `arm64-v8a` only, `binary_format/embed_pck = true`, Zstd (`compression/mode = 3`). Keep shipped `.glb`s ≤2–4 MB each. Credits tracked in `assets/models/credits.txt` + in-game UI (CC0 / CC BY only; no CC BY-NC).
 
@@ -49,17 +48,17 @@ Split `greybox_yard.gd` into modular scenes:
 
 ## 6. CI/CD Pipeline (`ubuntu-latest`, 1× minutes)
 1. **Asset QA Gate:** Khronos glTF Validator, block Draco/Meshopt, check tri/material/texture/pivot limits.
-2. **Visual Verification:** Render multi-angle PNG screenshots (4 corners, canopy downrange, Operations doorway, top-down, Gunsmith bay) using `xvfb-run` + Mesa `Lavapipe` Vulkan (`VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json xvfb-run -a godot --path . --rendering-method mobile --rendering-driver vulkan`). Evaluate `godot-ship-kit` (`gsk`, tested on 4.6.3 — verify 4.8 compatibility before locking in). Software shots verify layout/grounding/orientation/color — NOT Adreno FPS.
+2. **Visual Verification:** Render multi-angle PNG screenshots (4 corners, canopy downrange, Operations doorway, top-down) using `xvfb-run` + Mesa `Lavapipe` Vulkan (`VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.x86_64.json xvfb-run -a godot --path . --rendering-method mobile --rendering-driver vulkan`). Evaluate `godot-ship-kit` (`gsk`, tested on 4.6.3 — verify 4.8 compatibility before locking in). Software shots verify layout/grounding/orientation/color — NOT Adreno FPS.
 3. **Signed Export:** JDK 17, matching Godot 4.8 export templates, Base64 keystore secrets with fail-fast `keytool` check, absolute paths, `permissions: contents: write`, cache `.godot/`, verify **16 KB page alignment**.
 
 ## 7. v1.0 Scope Lock & Milestone Gates
-**In v1.0:** Camp hub + 200 m range + Gunsmith 5-lane bay (SR/MR tweaks) + Operations mode-select tablet (Range LIVE; Story/Extraction/Warfight preview cards) + 3–5 weapons + articulated dummy + 2 moving rail targets + 30 s timed drill w/ high score + credits UI + locked 30 FPS APK.
+**In v1.0:** Camp hub + 200 m outdoor range (including SR/MR tuning, scope zoom & drop) + Operations mode-select tablet (Range LIVE; Story/Extraction/Warfight preview cards) + 3–5 weapons + articulated dummy + 2 moving rail targets + 30 s timed drill w/ high score + credits UI + locked 30 FPS APK.
 **Deferred to v1.1+:** Story missions, Extraction AI, Warfight, multiplayer, destruction, weather, iOS.
 
 - **M1 — CI Safety Net:** `.glb` QA + `Lavapipe` screenshots + cached signed APK. *Gate:* push produces PNGs + green APK.
-- **M2 — Modular Greybox Lock:** Split scenes + primitive colliders + fixed 10–200 m signs + `gunsmith_bay.tscn` stub. *Gate:* zero floating/clipping props in CI shots; layout frozen.
+- **M2 — Modular Greybox Lock:** Split scenes + primitive colliders + fixed 10–200 m signs. *Gate:* zero floating/clipping props in CI shots; layout frozen.
 - **M3 — Gunfeel & Dummy Loop:** `WeaponData`, 4.8 raycasts, `Trail3D`, articulated dummy, rail movers, 30 s drill, SR/MR mod tweaks. *Gate:* feels good, ≥30 FPS solid.
-- **M4 — Hero Art Swap:** Decimated/normalized hero `.glb`s + trimmed `shooting_range_5lane.glb` + `MultiMesh` nature + ETC2/ASTC reimport. *Gate:* QA passes, APK ≤100–120 MB.
+- **M4 — Hero Art Swap:** Decimated/normalized hero `.glb`s + `MultiMesh` nature + ETC2/ASTC reimport. *Gate:* QA passes, APK ≤100–120 MB.
 - **M5 — Lighting, Audio & UI:** `LightmapGI`, decals, haze, QOA/Ogg + bus reverb, Operations UI, `resize_font_to_fit`, safe area. *Gate:* 30-min soak at locked 30 FPS, RAM ≤512 MB.
 - **M6 — Release:** 16 KB alignment + signing + credits + 30 s clip + publish (itch.io / Play closed test).
 
