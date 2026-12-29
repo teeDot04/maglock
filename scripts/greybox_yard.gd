@@ -849,78 +849,20 @@ func _add_crate_cluster(origin: Vector3) -> void:
 
 
 func _build_zone_b_range() -> void:
-	# Open-ended Range Canopy (decimated military_tent_hangar.glb) centered at (12.0, 0.0, 14.5).
-	# add_box_collider = false so player walks straight inside freely.
-	_place_glb("res://assets/models/military_tent_hangar.glb", Vector3(12.0, 0.0, 14.5), 0.0, 4.2, true, false)
-	_style_hangar_tent()
+	# Cut 5-lane shooting range (8.61m x 3.88m x 16.99m), rotated so doors face +Z yard.
+	# add_box_collider = false for this first drop-in test so you can walk straight inside.
+	_place_glb("res://assets/models/shooting_range_5lane.glb", Vector3(12.0, 0.0, 9.0), 180.0, 3.88, false, false)
+	_style_shooting_range_5lane()
 
-	# 3 wooden firing tables along z = 12.5 with sandbag rests and thin static collision.
-	for tx: float in [8.0, 12.0, 16.0]:
-		_add_box(Vector3(tx, 0.86, 12.5), Vector3(2.2, 0.10, 0.95), _mat_wood, false, true)
-		for lx: float in [-0.95, 0.95]:
-			_add_box(Vector3(tx + lx, 0.42, 12.5), Vector3(0.12, 0.84, 0.78), _mat_wood, false, false)
-		_add_box(Vector3(tx, 0.98, 12.22), Vector3(0.55, 0.16, 0.28), _mat_sandbag, false, false)
-
-	# 2 wooden rear benches at z = 16.5.
-	for bx: float in [9.0, 15.0]:
-		_add_box(Vector3(bx, 0.46, 16.5), Vector3(2.6, 0.08, 0.55), _mat_wood, false, true)
-		for lx: float in [-1.05, 1.05]:
-			_add_box(Vector3(bx + lx, 0.22, 16.5), Vector3(0.10, 0.44, 0.45), _mat_wood, false, false)
-
-	# Vertical rifle rack on inner left edge (5.8, 0.0, 13.5).
-	_add_box(Vector3(5.8, 0.06, 13.5), Vector3(0.45, 0.12, 1.75), _mat_wood, false, true)
-	_add_box(Vector3(5.8, 1.08, 13.5), Vector3(0.18, 0.10, 1.75), _mat_wood, false, false)
-	for rz: float in [-0.55, -0.20, 0.15, 0.50]:
-		_add_box(Vector3(5.8, 0.62, 13.5 + rz), Vector3(0.08, 1.10, 0.06), _mat_steel, false, false)
-
-	# Canopy props: cooler near front-right corner + 2 military crates tucked by wings.
-	_place_glb("res://assets/models/military_cooler.glb", Vector3(17.5, 0.0, 12.2), 0.0, 0.6, false, false)
-	_place_glb("res://assets/models/simple_military_box.glb", Vector3(6.4, 0.0, 11.4), 0.0, 0.75, false, true)
-	_place_glb("res://assets/models/simple_military_box.glb", Vector3(17.6, 0.0, 15.2), 0.0, 0.75, false, true)
-
-	# Low sandbag wings flanking outer left/right canopy openings.
-	_add_sandbag_wing(Vector3(3.8, 0.0, 14.2), 2.4, 0.85, 0.62, PI * 0.5)
-	_add_sandbag_wing(Vector3(20.2, 0.0, 14.2), 2.4, 0.85, 0.62, PI * 0.5)
-
-	# 200 m sloped dirt berms running z = 12.0 to -188.0.
-	_add_sloped_berm(Vector3(1.0, 0.0, -88.0), 3.0, 1.8, 200.0, true)
-	_add_sloped_berm(Vector3(23.0, 0.0, -88.0), 3.0, 1.8, 200.0, true)
-	# Tall sloped 200 m backstop berm capping z = -190.0 to -196.0 (~26m wide, ~5.5m high).
-	_add_sloped_berm(Vector3(12.0, 0.0, -193.0), 26.0, 5.5, 6.0, false)
-
-	# Accurate distance marker posts along left berm inside edge (x = 2.6, facing +Z South).
-	var markers: Array[Array] = [
-		["10m", 2.0], ["20m", -8.0], ["25m", -13.0], ["45m", -33.0],
-		["50m", -38.0], ["100m", -88.0], ["150m", -138.0], ["200m", -186.0],
-	]
-	for m: Array in markers:
-		var label_txt: String = String(m[0])
-		var mz: float = float(m[1])
-		_add_box(Vector3(2.6, 0.65, mz), Vector3(0.08, 1.30, 0.08), _mat_wood, false, false)
-		_add_box(Vector3(2.6, 1.32, mz), Vector3(0.95, 0.42, 0.06), _mat_white, false, false)
-		var lbl: Label3D = Label3D.new()
-		lbl.text = label_txt
-		lbl.font_size = 56
-		lbl.pixel_size = 0.0052
-		lbl.modulate = Color(0.10, 0.10, 0.10)
-		lbl.outline_size = 0
-		lbl.position = Vector3(2.6, 1.32, mz + 0.04)
-		add_child(lbl)
-
-	# Two lateral floor rails spanning x = 3.5..20.5 at 20m (z = -8.0) and 45m (z = -33.0).
-	for rail_z: float in [-8.0, -33.0]:
-		_add_box(Vector3(12.0, 0.08, rail_z - 0.18), Vector3(17.0, 0.10, 0.10), _mat_steel, false, false)
-		_add_box(Vector3(12.0, 0.08, rail_z + 0.18), Vector3(17.0, 0.10, 0.10), _mat_steel, false, false)
-		for ex: float in [3.5, 20.5]:
-			_add_box(Vector3(ex, 0.22, rail_z), Vector3(0.45, 0.44, 0.72), _mat_steel, false, false)
-
-	# Static standard_firing_target.glb props flanking 10m–25m (center sightline wide open).
-	for tp: Vector3 in [
-		Vector3(5.0, 0.0, 2.0), Vector3(19.0, 0.0, 2.0),
-		Vector3(4.6, 0.0, -13.0), Vector3(19.4, 0.0, -13.0),
-	]:
-		_place_glb("res://assets/models/standard_firing_target.glb", tp, 0.0, 1.6, false, false)
-
+	# Two lightweight unshadowed ceiling lights so the enclosed bay reads clearly on mobile.
+	for lz: float in [13.0, 5.0]:
+		var lgt: OmniLight3D = OmniLight3D.new()
+		lgt.shadow_enabled = false
+		lgt.omni_range = 14.0
+		lgt.light_energy = 1.4
+		lgt.light_color = Color(1.0, 0.97, 0.91)
+		lgt.position = Vector3(12.0, 2.45, lz)
+		add_child(lgt)
 
 func _add_sloped_berm(center: Vector3, width: float, height: float, length: float, along_z: bool) -> void:
 	# Batched trapezoid prism for clean low-poly dirt berms with sloped inner/outer banks.
@@ -1755,3 +1697,38 @@ func _style_hangar_tent() -> void:
 						mi.set_surface_override_material(s, mat_list[s])
 				if has_structure and not has_tent:
 					mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _style_shooting_range_5lane() -> void:
+	for n: Node in find_children("*", "Node3D", true, false):
+		if not n.scene_file_path.ends_with("shooting_range_5lane.glb"):
+			continue
+		var meshes: Array[Node] = n.find_children("*", "MeshInstance3D", true, false)
+		if n is MeshInstance3D:
+			meshes.append(n)
+		for child: Node in meshes:
+			var mi: MeshInstance3D = child as MeshInstance3D
+			if mi == null or mi.mesh == null:
+				continue
+			var nname: String = mi.name.to_lower()
+			var is_outer: bool = false
+			for s: int in range(mi.mesh.get_surface_count()):
+				var mat: Material = mi.get_active_material(s)
+				if not (mat is StandardMaterial3D):
+					continue
+				var mname: String = mat.resource_name.to_lower()
+				var dup: StandardMaterial3D = mat.duplicate() as StandardMaterial3D
+				if mname == "outer":
+					is_outer = true
+					# Olive tint matching jungle_tent (swap to Color(0.62, 0.56, 0.48) for concrete/brown).
+					dup.albedo_color = Color(0.55, 0.62, 0.44, 1.0)
+					dup.metallic = 0.0
+					dup.roughness = 0.92
+					mi.set_surface_override_material(s, dup)
+				elif "small" in nname and "led" in nname:
+					dup.emission_enabled = true
+					dup.emission = Color(1.0, 0.98, 0.90)
+					dup.emission_energy_multiplier = 1.6
+					mi.set_surface_override_material(s, dup)
+			# Cast shadows only from the Outer shell; skip interior micro-clutter on mobile.
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if is_outer else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
