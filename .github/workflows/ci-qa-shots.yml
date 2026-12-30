@@ -1,0 +1,125 @@
+name: QA Audit & CI Screenshots (Lavapipe)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  GODOT_RELEASE: "4.8-stable"
+
+jobs:
+  glb-audit:
+    name: Audit .glb Assets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Run .glb QA checks
+        run: python3 tools/audit_glbs.py
+
+  ci-screenshots:
+    name: Render Multi-Angle Screenshots (Lavapipe Mobile Vulkan)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Xvfb & Mesa Lavapipe Vulkan drivers
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends \
+            xvfb mesa-vulkan-drivers vulkan-tools \
+            libgl1 libfontconfig1 libxcursor1 libxinerama1 libxrandr2 libxi6 libxext6
+
+      - name: Cache Godot 4.8-stable binary (no export templates needed)
+        id: cache-godot-bin
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/bin/godot
+          key: godot-${{ env.GODOT_RELEASE }}-linux-x86_64-bin-only
+
+      - name: Download Godot 4.8-stable Linux binary
+        if: steps.cache-godot-bin.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          BASE_URL="https://github.com/godotengine/godot-builds/releases/download/${GODOT_RELEASE}"
+          GODOT_ZIP="Godot_v${GODOT_RELEASE}_linux.x86_64.zip"
+          DL_DIR="${RUNNER_TEMP}/godot-bin"
+          mkdir -p "${DL_DIR}" "${HOME}/.local/bin"
+          curl -fsSL -o "${DL_DIR}/SHA512-SUMS.txt" "${BASE_URL}/SHA512-SUMS.txt"
+          curl -fsSL -o "${DL_DIR}/${GODOT_ZIP}" "${BASE_URL}/${GODOT_ZIP}"
+          (
+            cd "${DL_DIR}"
+            grep -E "  ${GODOT_ZIP}$" SHA512-SUMS.txt | sha512sum -c -
+          )
+          unzip -q -o "${DL_DIR}/${GODOT_ZIP}" -d "${DL_DIR}/editor"
+          mv "${DL_DIR}/editor/Godot_v${GODOT_RELEASE}_linux.x86_64" "${HOME}/.local/bin/godot"
+          chmod +x "${HOME}/.local/bin/godot"
+          rm -rf "${DL_DIR}"
+
+      - name: Cache Godot imported assets
+        uses: actions/cache@v4
+        with:
+          path: .godot
+          key: godot-imported-${{ hashFiles('project.godot', 'assets/**') }}
+          restore-keys: |
+            godot-imported-
+
+      - name: Import project (headless)
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "${HOME}/.local/bin" >> "${GITHUB_PATH}"
+          mkdir -p build/logs build/shots
+          "${HOME}/.local/bin/godot" --headless --path . --import 2>&1 | tee build/logs/import-qa.log
+
+      - name: Render screenshots via Lavapipe (Mobile Vulkan)
+        shell: bash
+        run: |
+          set -euo pipefail
+          ICD_FILE="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)"
+          if [ -z "${ICD_FILE}" ]; then
+            echo "::error::Lavapipe Vulkan ICD not found in /usr/share/vulkan/icd.d/"
+            exit 1
+          fi
+          echo "Using Vulkan ICD: ${ICD_FILE}"
+          VK_ICD_FILENAMES="${ICD_FILE}" vulkaninfo --summary 2>&1 | head -n 30 || true
+          VK_ICD_FILENAMES="${ICD_FILE}" xvfb-run -a -s "-screen 0 1280x720x24" \
+            timeout 180 "${HOME}/.local/bin/godot" \
+            --path . \
+            --rendering-method mobile \
+            --rendering-driver vulkan \
+            --audio-driver Dummy \
+            --resolution 960x540 \
+            --script res://tools/ci_capture_shots.gd 2>&1 | tee build/logs/screenshots.log
+          ls -lh build/shots/
+          test "$(ls -1 build/shots/*.png 2>/dev/null | wc -l)" -ge 1
+
+      - name: Upload CI screenshots artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: maglock-qa-screenshots
+          path: build/shots/
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload screenshot logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: maglock-qa-logs
+          path: build/logs/
+          if-no-files-found: ignore
+          retention-days: 7
